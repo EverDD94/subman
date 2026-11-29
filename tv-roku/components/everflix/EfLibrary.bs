@@ -23,6 +23,34 @@ sub init()
     m.rail.observeField("leave", "onRailLeave")
     m.rail.observeField("open", "onRailOpen")
 
+    ' Menú Explorar / TV Shows / Películas (solo en las clasificaciones)
+    m.kindMenu = m.top.findNode("kindMenu")
+    m.kindLabels = [m.top.findNode("kind0"), m.top.findNode("kind1"), m.top.findNode("kind2")]
+    m.kindLine = m.top.findNode("kindLine")
+    m.kindFocus = m.top.findNode("kindFocus")
+    m.kinds = ["all", "tv", "movie"]
+    m.kind = 0
+    m.kindCursor = 0
+    m.inKindMenu = false
+    names = ["Explorar", "TV Shows", "Películas"]
+    x = 0
+    for i = 0 to 2
+        lab = m.kindLabels[i]
+        lab.text = names[i]
+        lab.font = ef.font(ef.FONT_SEMI, 30)
+        lab.translation = [x, 0]
+        x += lab.boundingRect().width + 48
+    end for
+    total = x - 48
+    ox = int((1750 - total) / 2)
+    for each lab in m.kindLabels
+        lab.translation = [lab.translation[0] + ox, 0]
+    end for
+    base = m.top.findNode("kindBase")
+    base.translation = [ox - 8, 50]
+    base.width = total + 16
+    paintKindMenu()
+
     m.task = CreateObject("roSGNode", "EfTask")
     m.task.observeField("result", "onPage")
     m.infoTask = CreateObject("roSGNode", "EfTask")
@@ -60,6 +88,7 @@ sub onSetup()
         m.title = mood[1]
         m.types = "Movie,Series"
         m.genres = mood[2]
+        m.kindMenu.visible = true
         m.rail.active = "mood:" + mood[0]
         loadMore()
     else
@@ -154,13 +183,17 @@ end function
 ' "Recién añadidas" first, then one row per main genre (largest first), and whatever doesn't fit at the end.
 ' Until everything has loaded there is only the first row.
 sub buildRows(complete as boolean)
+    list = []
+    for each item in m.items
+        if kindOk(item) then list.push(item)
+    end for
     focus = m.row.rowItemFocused
     content = CreateObject("roSGNode", "ContentNode")
     recent = content.createChild("ContentNode")
     recent.title = UCase(`${m.title} · Recién añadidas`)
-    for i = 0 to m.items.count() - 1
+    for i = 0 to list.count() - 1
         if i >= 30 and complete then exit for
-        recent.appendChild(ef.itemNode(m.items[i]))
+        recent.appendChild(ef.itemNode(list[i]))
     end for
     if complete
         lookup = {}
@@ -171,7 +204,7 @@ sub buildRows(complete as boolean)
             end for
         end for
         groups = {}
-        for each item in m.items
+        for each item in list
             name = "Más títulos"
             for each g in (item.LookupCI("Genres") ?? [])
                 hit = lookup[LCase(g.trim())]
@@ -203,6 +236,49 @@ sub buildRows(complete as boolean)
     if isValid(focus) and focus.count() = 2 and focus[0] = 0 and focus[1] > 0 and focus[1] < recent.getChildCount()
         m.row.jumpToRowItem = [0, focus[1]]
     end if
+end sub
+
+' Explorar: todo; TV Shows: series; Películas: películas
+function kindOk(item as object) as boolean
+    k = m.kinds[m.kind]
+    if k = "all" then return true
+    t = item.LookupCI("Type") ?? ""
+    if k = "movie" then return t = "Movie"
+    return t = "Series"
+end function
+
+sub paintKindMenu()
+    for i = 0 to 2
+        lab = m.kindLabels[i]
+        if i = m.kind or (m.inKindMenu and i = m.kindCursor)
+            lab.color = "0xFFFFFFFF"
+        else
+            lab.color = "0xF4F2EE99"
+        end if
+    end for
+    on = m.kindLabels[m.kind]
+    m.kindLine.translation = [on.translation[0], 49]
+    m.kindLine.width = on.boundingRect().width
+    cur = m.kindLabels[m.kindCursor]
+    m.kindFocus.visible = m.inKindMenu
+    m.kindFocus.translation = [cur.translation[0], 49]
+    m.kindMenu.scale = m.inKindMenu ? [1.06, 1.06] : [1.0, 1.0]
+    m.kindMenu.scaleRotateCenter = [875, 25]
+    m.kindFocus.width = cur.boundingRect().width
+end sub
+
+sub enterKindMenu()
+    m.inKindMenu = true
+    m.kindCursor = m.kind
+    m.row.setFocus(false)
+    m.top.setFocus(true)
+    paintKindMenu()
+end sub
+
+sub leaveKindMenu()
+    m.inKindMenu = false
+    paintKindMenu()
+    m.row.setFocus(true)
 end sub
 
 function sortBySize(rows as object) as object
@@ -261,6 +337,36 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    if m.inKindMenu
+        if key = "left"
+            if m.kindCursor = 0
+                m.inKindMenu = false
+                paintKindMenu()
+                m.rail.callFunc("focusIn")
+            else
+                m.kindCursor -= 1
+                paintKindMenu()
+            end if
+        else if key = "right"
+            if m.kindCursor < 2 then m.kindCursor += 1
+            paintKindMenu()
+        else if key = "OK"
+            if m.kindCursor <> m.kind
+                m.kind = m.kindCursor
+                buildRows(m.loaded >= m.total)
+                if isValid(m.row.content) and m.row.content.getChildCount() > 0 then m.row.jumpToRowItem = [0, 0]
+                showFocused()
+            end if
+            leaveKindMenu()
+        else if key = "down" or key = "back"
+            leaveKindMenu()
+        end if
+        return true
+    end if
+    if key = "up" and m.kindMenu.visible and m.row.isInFocusChain()
+        enterKindMenu()
+        return true
+    end if
     if key = "left" and m.row.isInFocusChain()
         m.rail.callFunc("focusIn")
         return true
@@ -277,7 +383,7 @@ end function
 sub onRailOpen()
     x = 170
     if m.rail.open then x = 400
-    for each node in [m.hero, m.row, m.top.findNode("empty")]
+    for each node in [m.kindMenu, m.hero, m.row, m.top.findNode("empty")]
         if node <> invalid then node.translation = [x, node.translation[1]]
     end for
 end sub

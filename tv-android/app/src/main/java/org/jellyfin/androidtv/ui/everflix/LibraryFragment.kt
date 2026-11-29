@@ -164,7 +164,16 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 		if (items.isNotEmpty()) runCatching { firstCard.requestFocus() }
 	}
 
-	val rows = remember(items) { genreRows(items) }
+	// Clasificaciones: Explorar / TV Shows / Películas arriba, como en Inicio
+	var moodKind by remember { mutableStateOf("all") }
+	val shown = remember(items, moodKind) {
+		when (moodKind) {
+			"tv" -> items.filter { it.type == BaseItemKind.SERIES }
+			"movie" -> items.filter { it.type == BaseItemKind.MOVIE }
+			else -> items
+		}
+	}
+	val rows = remember(shown) { genreRows(shown) }
 
 	Box(Modifier.fillMaxSize().background(Color(0xFF0B0D12))) {
 		current?.let { PreviewBackdrop(api, it) }
@@ -181,6 +190,7 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 			)
 
 			Column(Modifier.fillMaxSize()) {
+				if (mood != null) org.jellyfin.androidtv.ui.home.HomeKindMenu(selected = moodKind, onPick = { moodKind = it })
 				Box(Modifier.fillMaxWidth().height(300.dp).padding(start = 24.dp, top = 36.dp)) {
 					current?.let { HeroDetails(it, preview = true) }
 				}
@@ -202,7 +212,7 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 								modifier = Modifier.padding(start = 24.dp, top = 6.dp),
 							)
 							LazyRow(
-								horizontalArrangement = Arrangement.spacedBy(12.dp),
+								horizontalArrangement = Arrangement.spacedBy(20.dp),
 								contentPadding = PaddingValues(start = 24.dp, end = 48.dp, top = 10.dp, bottom = 12.dp),
 							) {
 								itemsIndexed(rowItems, key = { _, it -> it.id }) { index, item ->

@@ -760,21 +760,24 @@ async function pageLibrary(kind, id, ) {
     const t = (v.CollectionType || "").toLowerCase();
     types = t === "tvshows" ? "Series" : t === "movies" ? "Movie" : t === "music" ? "MusicAlbum" : "";
   }
-  let genres;
+  let genres, kindNav = "";
   if (kind === "clas") {
     const m = MOODS.find(x => x[0] === id) || MOODS[0];
-    title = m[1]; types = "Movie,Series"; genres = m[2].join("|");
+    title = m[1]; genres = m[2].join("|");
+    const k = new URLSearchParams(location.hash.split("?")[1] || "").get("k") || "all";
+    types = k === "tv" ? "Series" : k === "movie" ? "Movie" : "Movie,Series";
+    kindNav = `<nav class="kindnav">${KINDS.map(([x, t]) => `<a href="#/clas/${m[0]}${x === "all" ? "" : "?k=" + x}" class="${x === k ? "on" : ""}">${t}</a>`).join("")}</nav>`;
   }
   const base = {Recursive: true, IncludeItemTypes: types, ParentId: parent, Genres: genres, Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false};
   const [recent, all] = await Promise.all([jf(`/Users/${U()}/Items`, {...base, SortBy: "DateCreated", SortOrder: "Descending", Limit: 24}),
                                            jf(`/Users/${U()}/Items`, {...base, SortBy: "SortName"})]);
   const items = all.Items || [];
-  if (!items.length) { main.innerHTML = `<div class="page"><h1>${esc(title)}</h1><p class="empty">Aún no hay nada aquí.</p></div>`; return; }
+  if (!items.length) { main.innerHTML = `${kindNav}<div class="page"><h1>${esc(title)}</h1><p class="empty">Aún no hay nada aquí.</p></div>`; return; }
   const byGenre = {};
   items.forEach(it => { const g = (it.Genres || [])[0] || "Otros"; (byGenre[g] = byGenre[g] || []).push(it); });
   const rows = Object.entries(byGenre).sort((a, b) => (a[0] === "Otros") - (b[0] === "Otros") || b[1].length - a[1].length);
   const big = items.length > 12 && rows.length > 1;
-  main.innerHTML = `<section class="hero" id="hero"></section><div class="rows" id="rows">
+  main.innerHTML = `${kindNav}<section class="hero" id="hero"></section><div class="rows" id="rows">
     ${rowHtml(`${title} · Recién añadidas`, recent.Items || [])}
     ${big ? rows.map(([g, its]) => rowHtml(g, its, "wide", its.length)).join("") : `<section class="row"><h2>${esc(title)} <small>${items.length}</small></h2></section><div class="grid">${items.map(it => card(it, "poster")).join("")}</div>`}
   </div>`;

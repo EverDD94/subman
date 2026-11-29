@@ -49,8 +49,9 @@ object HomeKind {
 
 /** Menú minimalista de arriba: texto con subrayado, no botones. */
 @Composable
-fun HomeKindMenu(modifier: Modifier = Modifier) {
-	val current by HomeKind.value.collectAsState()
+fun HomeKindMenu(modifier: Modifier = Modifier, selected: String? = null, onPick: ((String) -> Unit)? = null) {
+	val homeCurrent by HomeKind.value.collectAsState()
+	val current = selected ?: homeCurrent
 	// Centrado arriba, con una línea fina debajo de las tres palabras
 	Box(modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
 	Column(Modifier.width(IntrinsicSize.Max)) {
@@ -62,7 +63,7 @@ fun HomeKindMenu(modifier: Modifier = Modifier) {
 			var w by remember { mutableIntStateOf(0) }
 			Column(
 				Modifier
-					.clickable(interactionSource = source, indication = null) { HomeKind.value.value = kind }
+					.clickable(interactionSource = source, indication = null) { if (onPick != null) onPick(kind) else HomeKind.value.value = kind }
 			) {
 				Text(
 					text = label,

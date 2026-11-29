@@ -196,7 +196,7 @@ fun MainRail(
 		if (open) org.jellyfin.androidtv.ui.everflix.EVERFLIX_MOODS.forEach { (key, name) ->
 			val isActive = key == activeMood
 			RailItem(
-				icon = R.drawable.ic_star,
+				icon = moodIcon(key),
 				label = name,
 				open = open,
 				active = isActive,
@@ -305,4 +305,28 @@ private fun libraryIcon(name: String, type: CollectionType?): Int {
 		type == CollectionType.MOVIES || "pel" in n -> R.drawable.ic_movie
 		else -> R.drawable.ic_folder
 	}
+}
+
+/** Minimal line icon for each mood (same drawings as Roku and web). */
+private fun moodIcon(key: String): Int = when (key) {
+	"reir" -> R.drawable.ic_mood_reir
+	"accion" -> R.drawable.ic_mood_accion
+	"miedo" -> R.drawable.ic_mood_miedo
+	"aventura" -> R.drawable.ic_mood_aventura
+	"futuro" -> R.drawable.ic_mood_futuro
+	"magia" -> R.drawable.ic_mood_magia
+	"intriga" -> R.drawable.ic_mood_intriga
+	"crimen" -> R.drawable.ic_mood_crimen
+	"nervios" -> R.drawable.ic_mood_nervios
+	"amor" -> R.drawable.ic_mood_amor
+	"llorar" -> R.drawable.ic_mood_llorar
+	"pensar" -> R.drawable.ic_mood_pensar
+	"dibujos" -> R.drawable.ic_mood_dibujos
+	"familia" -> R.drawable.ic_mood_familia
+	"historia" -> R.drawable.ic_mood_historia
+	"guerra" -> R.drawable.ic_mood_guerra
+	"oeste" -> R.drawable.ic_mood_oeste
+	"musica" -> R.drawable.ic_mood_musica
+	"real" -> R.drawable.ic_mood_real
+	else -> R.drawable.ic_star
 }

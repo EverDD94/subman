@@ -64,8 +64,17 @@ sub init()
         lab.text = names[i]
         lab.font = ef.font(ef.FONT_SEMI, 30)
         lab.translation = [x, 0]
-        x += lab.boundingRect().width + 44
+        x += lab.boundingRect().width + 48
     end for
+    ' centred over the page (1750 wide from x=170), with a thin line under the three words
+    total = x - 48
+    ox = int((1750 - total) / 2)
+    for each lab in m.kindLabels
+        lab.translation = [lab.translation[0] + ox, 0]
+    end for
+    base = m.top.findNode("kindBase")
+    base.translation = [ox - 8, 50]
+    base.width = total + 16
     paintKindMenu()
 end sub
 
@@ -79,13 +88,14 @@ sub paintKindMenu()
         end if
     end for
     on = m.kindLabels[m.kind]
-    m.kindLine.translation = [on.translation[0], 46]
+    m.kindLine.translation = [on.translation[0], 49]
     m.kindLine.width = on.boundingRect().width
     cur = m.kindLabels[m.kindCursor]
     m.kindFocus.visible = m.inKindMenu
-    m.kindFocus.translation = [cur.translation[0], 46]
+    m.kindFocus.translation = [cur.translation[0], 49]
     ' in the menu the words get bigger and brighter, so it is clear the remote is up there
-    m.kindMenu.scale = m.inKindMenu ? [1.12, 1.12] : [1.0, 1.0]
+    m.kindMenu.scale = m.inKindMenu ? [1.06, 1.06] : [1.0, 1.0]
+    m.kindMenu.scaleRotateCenter = [875, 25]
     m.kindFocus.width = cur.boundingRect().width
 end sub
 

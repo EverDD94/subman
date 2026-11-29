@@ -140,6 +140,7 @@ private fun DetailsScreen(id: UUID) {
 	var rating by remember { mutableStateOf<Int?>(null) }
 	var canRate by remember { mutableStateOf(false) }
 	var following by remember { mutableStateOf(false) }
+	var moreState by remember { mutableStateOf("") }
 	val askedRating = remember { mutableSetOf<String>() }
 	var panel by remember { mutableStateOf<String?>(null) }
 
@@ -278,6 +279,19 @@ private fun DetailsScreen(id: UUID) {
 						val on = !following
 						following = on
 						scope.launch { if (!videotecario.follow(kind, tmdb, on, src.name, src.productionYear)) following = !on }
+					}
+				}
+				if (canRate && rateSrc?.type != BaseItemKind.MOVIE) GlassTile("+", moreState.ifEmpty { "Buscar capítulos nuevos" }, selected = moreState.isNotEmpty(), onFocus = {
+					hint = "Vuelve a buscar la serie y baja sólo los capítulos que te faltan"
+				}) {
+					val src = rateSrc
+					val tmdb = src?.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }?.value?.toIntOrNull()
+					if (src != null && tmdb != null && moreState.isEmpty()) {
+						moreState = "Buscando…"
+						scope.launch {
+							val err = videotecario.ask(DiscoverTitle("tv", tmdb, src.name ?: "", src.productionYear, "", "", true, false))
+							moreState = if (err == null) "En Descargas" else err
+						}
 					}
 				}
 				if (audios.size > 1 || subs.isNotEmpty()) GlassTile("🌐", "Idioma", onFocus = {

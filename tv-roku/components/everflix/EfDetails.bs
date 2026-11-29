@@ -38,6 +38,9 @@ sub init()
     m.followTask = CreateObject("roSGNode", "EfTask")
     m.followTask.observeField("result", "onFollow")
     m.following = false
+    m.moreTask = CreateObject("roSGNode", "EfTask")
+    m.moreTask.observeField("result", "onMore")
+    m.moreState = ""
     m.cameBack = false
     m.asked = {}
     m.userDataTask = CreateObject("roSGNode", "EfTask")
@@ -170,6 +173,11 @@ sub buildButtons()
         followText = "Seguir"
         if m.following then followText = "Siguiendo"
         list.push({ key: "follow", icon: m.following ? "check" : "plus", text: followText, selected: m.following })
+        if m.rateRef.kind = "tv"
+            moreText = "Buscar capítulos nuevos"
+            if m.moreState <> "" then moreText = m.moreState
+            list.push({ key: "more", icon: "plus", text: moreText, selected: m.moreState <> "" })
+        end if
     end if
     lang = langText()
     if lang <> "" then list.push({ key: "langs", icon: "globe", text: "Idioma" })
@@ -393,6 +401,14 @@ sub onButton()
         m.followTask.args = { path: "/api/pedir/autofollow", body: { item: m.rateRef, on: m.following } }
         m.followTask.control = "STOP"
         m.followTask.control = "RUN"
+        buildButtons()
+    else if key = "more"
+        if not isValid(m.rateRef) or m.moreState <> "" then return
+        m.moreState = "Buscando…"
+        m.moreTask.job = "vt"
+        m.moreTask.args = { path: "/api/pedir/ask", body: { item: m.rateRef } }
+        m.moreTask.control = "STOP"
+        m.moreTask.control = "RUN"
         buildButtons()
     else if key = "restart"
         play(playTarget(), true)
@@ -644,4 +660,15 @@ sub onFollow()
     end if
     buildButtons()
     layout()
+end sub
+
+' «Buscar capítulos nuevos»: Videotecario pide otra vez la serie y sólo baja lo que te falte
+sub onMore()
+    r = m.moreTask.result
+    if isValid(r) and r.ok and isValid(r.data) and r.data.LookupCI("ok") = true
+        m.moreState = "En Descargas"
+    else
+        m.moreState = "No se pudo pedir"
+    end if
+    buildButtons()
 end sub

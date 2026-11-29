@@ -24,6 +24,7 @@
       id="rows"
       translation="[170, 560]"
       itemComponentName="EfCard"
+      rowTitleComponentName="EfRowTitle"
       itemSize="[1750, 360]"
       numRows="2"
       rowItemSize="[[400, 225]]"

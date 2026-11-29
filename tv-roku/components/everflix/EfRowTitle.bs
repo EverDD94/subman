@@ -1,0 +1,23 @@
+import "pkg:/components/everflix/EfCommon.bs"
+import "pkg:/source/utils/misc.bs"
+
+sub init()
+    m.section = m.top.findNode("section")
+    m.line = m.top.findNode("line")
+    m.title = m.top.findNode("title")
+    m.section.font = ef.font(ef.FONT_BOLD, 40)
+    m.title.font = ef.font(ef.FONT_BOLD, 30)
+end sub
+
+sub paint()
+    c = m.top.content
+    if not isValid(c) then return
+    m.title.text = c.title
+    section = ""
+    if c.hasField("section") then section = c.section
+    has = section <> ""
+    m.section.text = section
+    m.section.visible = has
+    m.line.visible = has
+    if has then m.title.translation = [0, 86] else m.title.translation = [0, 0]
+end sub

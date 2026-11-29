@@ -165,6 +165,8 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			// The first time Videotecario may still be preparing these rows: try again once
 			val discoverRows = videotecario.home().ifEmpty { delay(5.seconds); videotecario.home() }
 				.map { it.copy(titles = it.titles.filter { t -> HomeKind.keeps(t.kind) }) }.filter { it.titles.isNotEmpty() }
+				// the section header ("Añadir contenido" and a thin line) goes only on the first row shown
+				.mapIndexed { i, r -> if (i == 0) r else r.copy(section = "") }
 			withContext(Dispatchers.Main) {
 				val cardPresenter = CardPresenter()
 				for (row in discoverRows) HomeFragmentDiscoverRow(row, admin).addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)

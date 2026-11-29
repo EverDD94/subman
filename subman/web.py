@@ -2980,6 +2980,7 @@ def make_handler(app: App):
         "/api/yt/playlists": lambda u, q: {"ok": True, "items": app.yt().playlists(u["id"])},
         "/api/yt/playlist": lambda u, q: {"ok": True, **app.yt().playlist(q.get("id", [""])[0], u["id"])},
         "/api/yt/related": lambda u, q: {"ok": True, "items": app.yt().related(q.get("id", [""])[0])},
+        "/api/yt/check": lambda u, q: {"ok": True, **(app.yt().check() if app.yt().mine(u["id"]) else {})},
         "/api/yt/channels": lambda u, q: {"ok": True, "items": app.yt().channels(u["id"])},
         "/api/pedir/inbox": lambda u, q: {"ok": True, "items": jfadmin.inbox(u["id"], q.get("device", [""])[0])},
     }

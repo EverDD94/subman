@@ -171,6 +171,8 @@ class YouTube:
         if hit and hit[0] > time.time():
             return hit[1]
         val = fn()
+        if not val or (isinstance(val, dict) and not val.get("items", True)):
+            ttl = min(ttl, 60)  # una lista vacía suele ser un fallo de sesión: no la guardes mucho
         self.cache[key] = (time.time() + ttl, val)
         if len(self.cache) > 300:
             for k in sorted(self.cache, key=lambda k: self.cache[k][0])[:100]:
@@ -233,6 +235,31 @@ class YouTube:
         if not m:
             raise RuntimeError("YouTube no devolvió la página")
         return json.loads(m.group(1))
+
+    def check(self) -> dict:
+        """Diagnóstico de la sesión guardada, sin enseñar valores: qué cookies hay y si YouTube te ve dentro."""
+        out = {"linked": self.linked()}
+        if not out["linked"]:
+            return out
+        jar = http.cookiejar.MozillaCookieJar(str(self.cookies))
+        try:
+            jar.load(ignore_discard=True, ignore_expires=True)
+        except Exception as e:
+            return {**out, "error": f"archivo de cookies ilegible: {e}"}
+        out["cookies"] = sorted({c.name for c in jar})
+        out["domains"] = sorted({c.domain for c in jar})
+        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        req = urllib.request.Request("https://www.youtube.com/feed/history", headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+            "Accept-Language": "es-ES,es;q=0.9"})
+        try:
+            r = op.open(req, timeout=40)
+            html = r.read().decode("utf-8", "replace")
+            out.update(final=r.geturl().split("?")[0], size=len(html),
+                       logged_in=('"LOGGED_IN":true' in html), initial=("ytInitialData" in html))
+        except Exception as e:
+            out["error"] = str(e)
+        return out
 
     @staticmethod
     def _walk(o, key: str):

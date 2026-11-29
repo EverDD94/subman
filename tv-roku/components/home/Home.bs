@@ -56,8 +56,12 @@ sub init()
     m.kind = 0
     m.kindCursor = 0
     m.inKindMenu = false
+    ' text set here, not in the XML: the XML text gets translated ("Series" turned into "Programas")
+    names = ["Explorar", "TV Shows", "Películas"]
     x = 0
-    for each lab in m.kindLabels
+    for i = 0 to 2
+        lab = m.kindLabels[i]
+        lab.text = names[i]
         lab.font = ef.font(ef.FONT_SEMI, 30)
         lab.translation = [x, 0]
         x += lab.boundingRect().width + 44
@@ -78,8 +82,10 @@ sub paintKindMenu()
     m.kindLine.translation = [on.translation[0], 46]
     m.kindLine.width = on.boundingRect().width
     cur = m.kindLabels[m.kindCursor]
-    m.kindFocus.visible = m.inKindMenu and m.kindCursor <> m.kind
+    m.kindFocus.visible = m.inKindMenu
     m.kindFocus.translation = [cur.translation[0], 46]
+    ' in the menu the words get bigger and brighter, so it is clear the remote is up there
+    m.kindMenu.scale = m.inKindMenu ? [1.12, 1.12] : [1.0, 1.0]
     m.kindFocus.width = cur.boundingRect().width
 end sub
 
@@ -95,6 +101,8 @@ end function
 sub enterKindMenu()
     m.inKindMenu = true
     m.kindCursor = m.kind
+    ' take the focus off the rows first, or they keep it and get the keys meant for the menu
+    m.rows.setFocus(false)
     m.top.setFocus(true)
     paintKindMenu()
 end sub

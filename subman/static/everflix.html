@@ -675,7 +675,7 @@ function paintHero(el, it) {
   });
 }
 // Menú de arriba: Explorar (todo mezclado), Series o Películas; se recuerda en este navegador
-const KINDS = [["all", "Explorar"], ["tv", "Series"], ["movie", "Películas"]];
+const KINDS = [["all", "Explorar"], ["tv", "TV Shows"], ["movie", "Películas"]];
 let homeKind = (() => { try { return localStorage.getItem("efKind") || "all"; } catch (e) { return "all"; } })();
 const kindOf = it => it.Type === "Movie" ? "movie" : ["Series", "Season", "Episode"].includes(it.Type) ? "tv" : "";
 const keepKind = it => homeKind === "all" || kindOf(it) === homeKind;

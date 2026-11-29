@@ -10,11 +10,11 @@
 
     <!-- Menú de arriba: Explorar (todo), Series, Películas; texto con subrayado -->
     <Group id="kindMenu" translation="[170, 36]">
-      <Label id="kind0" text="Explorar" color="0xF4F2EE99" />
-      <Label id="kind1" text="Series" color="0xF4F2EE99" />
-      <Label id="kind2" text="Películas" color="0xF4F2EE99" />
+      <Label id="kind0" color="0xF4F2EE99" />
+      <Label id="kind1" color="0xF4F2EE99" />
+      <Label id="kind2" color="0xF4F2EE99" />
       <Rectangle id="kindLine" height="4" width="0" color="0x3D63E0FF" />
-      <Rectangle id="kindFocus" height="4" width="0" color="0xFFFFFFFF" visible="false" />
+      <Rectangle id="kindFocus" height="5" width="0" color="0xFFFFFFFF" visible="false" />
     </Group>
 
     <EfHero id="hero" translation="[170, 100]" visible="false" />

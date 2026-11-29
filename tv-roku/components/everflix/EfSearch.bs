@@ -40,6 +40,7 @@ sub init()
     m.keysGroup.focusable = true
 
     m.text = ""
+    m.cursor = 0
     m.keyIndex = 0
     m.inKeys = true
     buildKeys()
@@ -52,6 +53,9 @@ sub buildKeys()
     for i = 0 to Len(letters) - 1
         m.keyList.push({ key: Mid(letters, i + 1, 1), label: UCase(Mid(letters, i + 1, 1)), width: 1 })
     end for
+    ' Arrows move the cursor inside the text, to fix one letter without erasing the rest
+    m.keyList.push({ key: "cursorLeft", label: "<", width: 1 })
+    m.keyList.push({ key: "cursorRight", label: ">", width: 1 })
     m.keyList.push({ key: "space", label: "Espacio", width: 3 })
     m.keyList.push({ key: "delete", label: "Borrar", width: 2 })
     m.keyList.push({ key: "clear", label: "Limpiar", width: 2 })
@@ -117,20 +121,40 @@ sub showQuery()
         m.query.text = "Buscar…"
         m.query.color = ef.MUTED
     else
-        m.query.text = m.text + "_"
+        shown = Left(m.text, m.cursor) + "|" + Mid(m.text, m.cursor + 1)
+        ' Long text: keep the cursor in sight
+        if Len(shown) > 24
+            start = m.cursor - 18
+            if start < 0 then start = 0
+            if start > Len(shown) - 24 then start = Len(shown) - 24
+            shown = Mid(shown, start + 1, 24)
+            if start > 0 then shown = "…" + Mid(shown, 2)
+        end if
+        m.query.text = shown
         m.query.color = ef.INK
     end if
 end sub
 
 sub typeKey(key as string)
-    if key = "space"
-        m.text += " "
-    else if key = "delete"
-        if Len(m.text) > 0 then m.text = Left(m.text, Len(m.text) - 1)
+    if key = "cursorLeft" or key = "cursorRight"
+        if key = "cursorLeft" and m.cursor > 0 then m.cursor--
+        if key = "cursorRight" and m.cursor < Len(m.text) then m.cursor++
+        showQuery()
+        return
+    end if
+    if m.cursor > Len(m.text) then m.cursor = Len(m.text)
+    if key = "delete"
+        if m.cursor > 0
+            m.text = Left(m.text, m.cursor - 1) + Mid(m.text, m.cursor + 1)
+            m.cursor--
+        end if
     else if key = "clear"
         m.text = ""
+        m.cursor = 0
     else
-        m.text += key
+        if key = "space" then key = " "
+        m.text = Left(m.text, m.cursor) + key + Mid(m.text, m.cursor + 1)
+        m.cursor++
     end if
     showQuery()
     m.debounce.control = "stop"
@@ -166,6 +190,15 @@ sub onResults()
         end for
         m.rowKinds.push("items")
     end if
+    close = r.LookupCI("close")
+    if isValid(close) and close.count() > 0
+        row = content.createChild("ContentNode")
+        row.title = "¿QUIZÁS QUIERES DECIR…?"
+        for each item in close
+            row.appendChild(ef.itemNode(item))
+        end for
+        m.rowKinds.push("close")
+    end if
     if r.people.count() > 0
         row = content.createChild("ContentNode")
         row.title = "PERSONAS"
@@ -181,6 +214,15 @@ sub onResults()
             row.appendChild(ef.itemNode(suggestionItem(s)))
         end for
         m.rowKinds.push("suggestions")
+    end if
+    cs = r.LookupCI("closeSuggestions")
+    if isValid(cs) and cs.count() > 0
+        row = content.createChild("ContentNode")
+        row.title = "¿QUIZÁS QUIERES DECIR…? · " + (ef.isAdmin() ? "DESCÁRGALO" : "PÍDELO")
+        for each s in cs
+            row.appendChild(ef.itemNode(suggestionItem(s)))
+        end for
+        m.rowKinds.push("closeSuggestions")
     end if
     m.results.content = content
     m.results.visible = content.getChildCount() > 0
@@ -202,10 +244,13 @@ sub onResult()
     kind = m.rowKinds[f[0]]
     if kind = "items"
         ef.go({ target: "details", id: m.found.items[f[1]].Id })
+    else if kind = "close"
+        ef.go({ target: "details", id: m.found.close[f[1]].Id })
     else if kind = "people"
         ef.go({ target: "details", id: m.found.people[f[1]].Id })
     else
         s = m.found.suggestions[f[1]]
+        if kind = "closeSuggestions" then s = m.found.closeSuggestions[f[1]]
         if s.LookupCI("asked") <> invalid
             showToast((ef.isAdmin() ? "Ya está en Descargas: " : "Ya lo pediste: ") + s.title)
             return
@@ -322,8 +367,14 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if i >= 0 then m.keyIndex = i
         paintKeys()
         return true
-    else if key = "replay" or key = "rewind"
+    else if key = "replay"
         typeKey("delete")
+        return true
+    else if key = "rewind"
+        typeKey("cursorLeft")
+        return true
+    else if key = "fastforward"
+        typeKey("cursorRight")
         return true
     end if
     return false

@@ -3023,6 +3023,7 @@ def make_handler(app: App):
         "/api/pedir/notices": lambda u, q: app.friend_notices(u),
         "/api/pedir/browse": lambda u, q: app._dsc(lambda d: {"items": app._friends().browse(
             u, q.get("section", ["novedades"])[0], int(q.get("page", ["1"])[0]), q.get("q", [""])[0].strip())}),
+        "/api/pedir/close": lambda u, q: {"ok": True, "ids": friends.close_in_library(app.cfg(), q.get("q", [""])[0])},
         "/api/pedir/rating": lambda u, q: app.tv_rating(u, q.get("kind", [""])[0], q.get("tmdb", ["0"])[0]),
         "/api/pedir/mine": lambda u, q: app._dsc(lambda d: {"items": app._friends().mine(u)}),
         "/api/pedir/admin": lambda u, q: app.tv_admin(u),

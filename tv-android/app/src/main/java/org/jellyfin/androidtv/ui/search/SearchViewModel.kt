@@ -62,7 +62,7 @@ class SearchViewModel(
 		searchJob = viewModelScope.launch {
 			delay(debounce)
 
-			_searchResultsFlow.value = groups.map { (stringRes, itemKinds) ->
+			val found = groups.map { (stringRes, itemKinds) ->
 				async {
 					val result = searchRepository.search(trimmed, itemKinds)
 					val items = result.getOrNull().orEmpty()
@@ -70,6 +70,14 @@ class SearchViewModel(
 					SearchResultGroup(stringRes, items)
 				}
 			}.awaitAll()
+			_searchResultsFlow.value = found
+			// Everflix: "Did you mean…?" with library titles close to what was typed (a wrong letter, apostrophes…)
+			val have = found.flatMap { it.items }.map { it.id }.toSet()
+			val close = searchRepository.close(trimmed).filter { it.id !in have }
+			if (close.isNotEmpty()) {
+				val first = SearchResultGroup(R.string.lbl_did_you_mean, close)
+				_searchResultsFlow.value = if (found.all { it.items.isEmpty() }) listOf(first) + found else found + first
+			}
 		}
 
 		return true

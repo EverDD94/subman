@@ -334,18 +334,171 @@ function loadDetails(id as string) as object
 end function
 
 function search(query as string) as object
-    r = { query: query, items: [], people: [], suggestions: [] }
+    r = { query: query, items: [], close: [], people: [], suggestions: [], closeSuggestions: [] }
     if Len(query) < 2 then return r
     p = { SearchTerm: query, Recursive: true, IncludeItemTypes: "Movie,Series,BoxSet", Limit: 40, Fields: ef.fields(), ImageTypeLimit: 1 }
     r.items = decorateAll(listOf(ef.getJellyfin(`Users/${efUid()}/Items`, p)))
+    r.close = fuzzyItems(query, r.items)
     r.people = decorateAll(listOf(ef.getJellyfin("Persons", { SearchTerm: query, UserId: efUid(), Limit: 15 })))
     vt = videotecario("/api/pedir/browse?q=" + CreateObject("roUrlTransfer").Escape(query), invalid)
     if isValid(vt.data) and isValid(vt.data.items)
         for each title in vt.data.items
-            if not title.LookupCI("have") then r.suggestions.push(title)
+            if title.LookupCI("have") = true
+                ' already in the library
+            else if title.LookupCI("close") = true
+                r.closeSuggestions.push(title)
+            else
+                r.suggestions.push(title)
+            end if
         end for
     end if
     return r
+end function
+
+' "Did you mean…?": titles of the library that look like what was typed (a wrong letter,
+' apostrophes, accents, capitals, an extra "s"). Same rules as the web and the Google TV app.
+function fuzzyItems(query as string, found as object) as object
+    if not isValid(m.libNames)
+        m.libNames = []
+        data = ef.getJellyfin(`Users/${efUid()}/Items`, { Recursive: true, IncludeItemTypes: "Movie,Series,BoxSet", Fields: "OriginalTitle", EnableImages: false, EnableUserData: false })
+        for each it in listOf(data)
+            names = [fzNorm(it.Name)]
+            if isValidAndNotEmpty(it.LookupCI("OriginalTitle")) then names.push(fzNorm(it.OriginalTitle))
+            m.libNames.push({ id: it.Id, names: names })
+        end for
+    end if
+    q = fzNorm(query)
+    if Len(q) < 2 then return []
+    have = {}
+    for each it in found
+        have[it.Id] = true
+    end for
+    scored = []
+    for each it in m.libNames
+        if have.DoesExist(it.id) then continue for
+        best = 0
+        for each n in it.names
+            s = fzScore(q, n)
+            if s > best then best = s
+        end for
+        if best > 0 then scored.push({ id: it.id, score: best })
+    end for
+    if scored.count() = 0 then return []
+    scored.SortBy("score", "r")
+    ids = []
+    for i = 0 to scored.count() - 1
+        if i >= 12 then exit for
+        ids.push(scored[i].id)
+    end for
+    data = ef.getJellyfin(`Users/${efUid()}/Items`, { Ids: ids.join(","), Fields: ef.fields(), ImageTypeLimit: 1 })
+    byId = {}
+    for each it in listOf(data)
+        byId[it.Id] = it
+    end for
+    out = []
+    for each id in ids
+        if isValid(byId[id]) then out.push(ef.decorate(byId[id]))
+    end for
+    return out
+end function
+
+function fzNorm(s as dynamic) as string
+    if not isValid(s) then return ""
+    s = LCase(s)
+    accents = { "á": "a", "à": "a", "ä": "a", "â": "a", "ã": "a", "é": "e", "è": "e", "ë": "e", "ê": "e", "í": "i", "ì": "i", "ï": "i", "î": "i", "ó": "o", "ò": "o", "ö": "o", "ô": "o", "õ": "o", "ú": "u", "ù": "u", "ü": "u", "û": "u", "ñ": "n", "ç": "c" }
+    out = ""
+    space = true
+    for i = 1 to Len(s)
+        c = Mid(s, i, 1)
+        if isValid(accents[c]) then c = accents[c]
+        if c = "'" or c = "’" or c = "`" or c = "´"
+            ' "Children's" = "Childrens"
+        else if (c >= "a" and c <= "z") or (c >= "0" and c <= "9")
+            out += c
+            space = false
+        else if not space
+            out += " "
+            space = true
+        end if
+    end for
+    return out.Trim()
+end function
+
+function fzStem(t as string) as string
+    if Len(t) > 3 and Right(t, 1) = "s" then return Left(t, Len(t) - 1)
+    return t
+end function
+
+function fzLev(a as string, b as string) as integer
+    la = Len(a)
+    lb = Len(b)
+    if la = 0 then return lb
+    if lb = 0 then return la
+    prev = []
+    for j = 0 to lb
+        prev.push(j)
+    end for
+    for i = 1 to la
+        cur = [i]
+        ca = Mid(a, i, 1)
+        for j = 1 to lb
+            cost = 1
+            if ca = Mid(b, j, 1) then cost = 0
+            v = prev[j - 1] + cost
+            if prev[j] + 1 < v then v = prev[j] + 1
+            if cur[j - 1] + 1 < v then v = cur[j - 1] + 1
+            cur.push(v)
+        end for
+        prev = cur
+    end for
+    return prev[lb]
+end function
+
+function fzAllowed(n as integer) as integer
+    if n <= 3 then return 0
+    if n <= 6 then return 1
+    return 2
+end function
+
+' 0 = nothing alike; higher = closer
+function fzScore(q as string, title as string) as float
+    if title = "" then return 0
+    qc = q.Replace(" ", "")
+    tc = title.Replace(" ", "")
+    if tc = qc then return 3
+    if Instr(1, tc, qc) > 0 and Len(qc) >= 3 then return 2
+    qt = q.Split(" ")
+    tt = title.Split(" ")
+    matched = 0
+    cost = 0
+    for each a in qt
+        a = fzStem(a)
+        best = 99
+        for each b in tt
+            b = fzStem(b)
+            if a = b
+                d = 0
+            else if Len(a) >= 3 and Left(b, Len(a)) = a
+                d = 0
+            else if Abs(Len(a) - Len(b)) > 2
+                d = 99
+            else
+                d = fzLev(a, b)
+            end if
+            if d < best then best = d
+        end for
+        if best <= fzAllowed(Len(a))
+            matched++
+            cost += best
+        end if
+    end for
+    ratio = matched / qt.count()
+    if ratio >= 0.75 then return ratio - cost * 0.05
+    if Abs(Len(qc) - Len(tc)) <= 3 and Len(qc) >= 4
+        d = fzLev(qc, tc)
+        if d <= fzAllowed(Len(qc)) then return 1 - d * 0.1
+    end if
+    return 0
 end function
 
 function setUserData(path as string, value as boolean) as object

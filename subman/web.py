@@ -2065,17 +2065,13 @@ class App:
             if not missing:
                 # Puede que las temporadas «ya pedidas» sean filas viejas (terminadas o atascadas) sin capítulos en
                 # la biblioteca: antes se cancelaba y la serie desaparecía de Descargas (pasó con «12 12 12»).
-                # Sólo cuentan las que se están bajando ahora o las que de verdad tienes.
+                # Sólo cuentan las que se están bajando ahora: de una temporada que ya tienes a medias (12 12 12 bajó 2
+                # capítulos cuando Phono sólo tenía esos) se baja lo que falte; los capítulos que ya tienes se saltan.
                 busy = {r[0] for r in dl.db.execute(
                     "SELECT season FROM downloads WHERE kind='tv' AND tmdb=? AND season IS NOT NULL AND id!=? "
                     "AND state IN ('cola','buscando','pidiendo','descargando','manual') AND COALESCE(how,'')!='audio-es'",
                     (row["tmdb"], rid))}
-                try:
-                    owned = {downloads.episode_numbers(f)[0] for f in self._dl_owned_files(dl, row, db)
-                             if downloads.episode_numbers(f)}
-                except Exception:
-                    owned = set()
-                missing = sorted(set(seasons) - busy - owned)
+                missing = sorted(set(seasons) - busy)  # las que ya tienes se vuelven a pedir: sólo baja lo que falte
                 for n in missing:  # las filas viejas de esas temporadas se quitan para no duplicar
                     dl.db.execute("DELETE FROM downloads WHERE kind='tv' AND tmdb=? AND season=? AND id!=? "
                                   "AND state NOT IN ('cola','buscando','pidiendo','descargando','manual')",

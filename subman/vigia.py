@@ -5,7 +5,7 @@
 - Si un fallo interno grave (de Python o de una librería en C) lo tumba, el detalle va a /config/subman-fallo.log.
 - Al arrancar mira el último latido: si la vez anterior se cortó sin despedirse, lo dice en el registro
   (con la memoria que tenía y si el sistema lo mató por falta de memoria).
-- Si ha arrancado 3 veces o más en 10 minutos, avisa por el bot de Telegram (como mucho una vez por hora).
+- Si ha arrancado 3 veces o más en 10 minutos sin que nadie lo pidiera (las actualizaciones no cuentan), avisa por el bot de Telegram (como mucho una vez por hora).
 """
 from __future__ import annotations
 
@@ -111,6 +111,9 @@ class Vigia:
             log.warning("vigía: me han pedido apagarme (%s, lo manda Docker o el NAS) tras %.0f s encendido",
                         signal.Signals(sig).name, time.time() - self.state.get("began", time.time()))
             self.state["clean"] = True
+            # un apagado pedido (actualizar, reiniciar a mano) no cuenta como reinicio raro
+            began = self.state.get("began")
+            self.state["starts"] = [t for t in self.state.get("starts", []) if t != began]
             self._save()
             logging.shutdown()
             os._exit(0)

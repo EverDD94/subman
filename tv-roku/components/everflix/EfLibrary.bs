@@ -191,11 +191,6 @@ sub onMoodRow(r as object)
             node.appendChild(ef.itemNode(item))
         end for
         m.loaded += r.items.count()
-        ' RowList does not notice rows added to content it already shows: hand it again, keeping the place
-        focus = m.row.rowItemFocused
-        m.row.content = invalid
-        m.row.content = m.moodContent
-        if not m.firstMood and isValid(focus) and focus.count() = 2 then m.row.jumpToRowItem = focus
         if m.firstMood
             m.firstMood = false
             m.empty.visible = false

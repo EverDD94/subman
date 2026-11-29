@@ -63,6 +63,7 @@ sub init()
     m.types = ""
     m.parentId = invalid
     m.genres = invalid
+    m.allMoods = false
     m.items = []
     m.content = invalid
 end sub
@@ -78,6 +79,14 @@ sub onSetup()
         m.title = "Películas"
         m.types = "Movie"
         m.rail.active = "movies"
+        loadMore()
+    else if s.kind = "moods"
+        m.title = "¿Qué te apetece?"
+        m.types = "Movie,Series"
+        m.allMoods = true
+        m.genres = invalid
+        m.kindMenu.visible = true
+        m.rail.active = "moods"
         loadMore()
     else if s.kind = "mood"
         moods = ef.moods()
@@ -152,7 +161,7 @@ sub onPage()
     m.empty.visible = m.loaded = 0
     m.empty.text = "No hay nada aquí todavía."
     ' Clasificaciones: orden al azar, mezclado una vez al tenerlo todo (no cambia mientras navegas)
-    if done and isValid(m.genres) then shuffle(m.items)
+    if done and (isValid(m.genres) or m.allMoods = true) then shuffle(m.items)
     if first or done then buildRows(done)
     if first
         if m.loaded > 0 and not m.rail.hasFocus() then m.row.setFocus(true)
@@ -194,6 +203,36 @@ sub buildRows(complete as boolean)
     recent = content.createChild("ContentNode")
     recent.title = UCase(`${m.title} · Recién añadidas`)
     if isValid(m.genres) then recent.title = UCase(m.title)
+    if m.allMoods = true
+        ' una fila por clasificación, con el género entre paréntesis; un título puede salir en varias
+        if complete
+            content.removeChild(recent)
+            for each mood in ef.moods()
+                wanted = {}
+                for each g in mood[2].split("|")
+                    wanted[LCase(g)] = true
+                end for
+                node = invalid
+                for each item in list
+                    hit = false
+                    for each g in (item.LookupCI("Genres") ?? [])
+                        if wanted.DoesExist(LCase(g.trim())) then hit = true
+                    end for
+                    if hit
+                        if node = invalid
+                            node = content.createChild("ContentNode")
+                            node.title = mood[1] + " (" + mood[3] + ")"
+                        end if
+                        if node.getChildCount() < 40 then node.appendChild(ef.itemNode(item))
+                    end if
+                end for
+            end for
+        end if
+        m.content = content
+        m.row.content = content
+        if complete and content.getChildCount() > 0 then m.row.jumpToRowItem = [0, 0]
+        return
+    end if
     for i = 0 to list.count() - 1
         if i >= 30 and complete then exit for
         recent.appendChild(ef.itemNode(list[i]))

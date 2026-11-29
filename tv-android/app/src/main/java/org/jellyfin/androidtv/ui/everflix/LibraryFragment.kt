@@ -84,6 +84,15 @@ const val ALL_SERIES = "series"
 const val ALL_MOVIES = "movies"
 const val EXTRA_MOOD = "everflix_mood"
 
+/** Género que se muestra entre paréntesis junto a cada clasificación. */
+val EVERFLIX_MOOD_GENRE = mapOf(
+	"reir" to "Comedia", "accion" to "Acción", "miedo" to "Terror", "aventura" to "Aventura", "futuro" to "Ciencia ficción",
+	"magia" to "Fantasía", "intriga" to "Misterio", "crimen" to "Crimen", "nervios" to "Suspense", "amor" to "Romance",
+	"llorar" to "Drama", "pensar" to "Documental y política", "dibujos" to "Animación", "familia" to "Familiar",
+	"historia" to "Historia", "guerra" to "Bélica", "oeste" to "Western", "musica" to "Música", "real" to "Documental",
+)
+const val ALL_MOODS = "all"
+
 /** Clasificaciones como las de Descubrir en Videotecario: cada una junta géneros de Jellyfin (películas y series). */
 val EVERFLIX_MOODS = listOf(
 	Triple("reir", "Reírme a carcajadas", setOf("Comedia", "Comedy")),
@@ -114,7 +123,11 @@ class LibraryFragment : Fragment() {
 			requireArguments().getString(Extras.Folder)?.let { Json.decodeFromString(BaseItemDto.serializer(), it) }
 		}
 		val allShows = remember { requireArguments().getString(EXTRA_ALL) == ALL_SERIES }
-		val mood = remember { requireArguments().getString(EXTRA_MOOD)?.let { k -> EVERFLIX_MOODS.firstOrNull { it.first == k } } }
+		val mood = remember {
+			requireArguments().getString(EXTRA_MOOD)?.let { k ->
+				if (k == ALL_MOODS) Triple(ALL_MOODS, "¿Qué te apetece?", emptySet()) else EVERFLIX_MOODS.firstOrNull { it.first == k }
+			}
+		}
 		LibraryScreen(library, allShows, mood)
 	}
 }
@@ -147,7 +160,7 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 						parentId = library?.id,
 						recursive = true,
 						includeItemTypes = kinds,
-						genres = mood?.third,
+						genres = mood?.third?.takeIf { it.isNotEmpty() },
 						sortBy = setOf(ItemSortBy.DATE_CREATED),
 						sortOrder = setOf(SortOrder.DESCENDING),
 						fields = ItemRepository.browseFields,
@@ -174,7 +187,16 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 			else -> items
 		}
 	}
-	val rows = remember(shown) { genreRows(shown, if (mood != null) "Mezcla" else "Recién añadidas") }
+	val rows = remember(shown) {
+		if (mood?.first == ALL_MOODS) {
+			// Una fila por clasificación, con el género entre paréntesis; un título puede salir en varias
+			EVERFLIX_MOODS.mapNotNull { (key, name, genres) ->
+				val wanted = genres.map { it.lowercase() }.toSet()
+				val hits = shown.filter { item -> item.genres.orEmpty().any { it.lowercase().trim() in wanted } }.take(40)
+				if (hits.isEmpty()) null else "$name (${EVERFLIX_MOOD_GENRE[key]})" to hits
+			}
+		} else genreRows(shown, if (mood != null) "Mezcla" else "Recién añadidas")
+	}
 
 	Box(Modifier.fillMaxSize().background(Color(0xFF0B0D12))) {
 		current?.let { PreviewBackdrop(api, it) }
@@ -205,7 +227,7 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 					itemsIndexed(rows, key = { _, row -> row.first }) { rowIndex, (name, rowItems) ->
 						Column {
 							Text(
-								text = if (rowIndex == 0) "$title · $name".uppercase() else "$name · ${rowItems.size}".uppercase(),
+								text = if (mood?.first == ALL_MOODS) name else if (rowIndex == 0) "$title · $name".uppercase() else "$name · ${rowItems.size}".uppercase(),
 								color = Color.White.copy(alpha = 0.8f),
 								fontSize = 13.sp,
 								fontWeight = FontWeight.W800,

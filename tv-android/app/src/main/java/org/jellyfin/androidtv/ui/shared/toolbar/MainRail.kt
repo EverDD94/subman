@@ -193,16 +193,16 @@ fun MainRail(
 				if (!isActive) navigationRepository.navigate(Destinations.everflixLibrary(view))
 			}
 		}
-		if (open) org.jellyfin.androidtv.ui.everflix.EVERFLIX_MOODS.forEach { (key, name) ->
-			val isActive = key == activeMood
+		if (open) {
+			val isActive = activeMood != null
 			RailItem(
-				icon = moodIcon(key),
-				label = name,
+				icon = R.drawable.ic_mood_reir,
+				label = "¿Qué te apetece?",
 				open = open,
 				active = isActive,
 				modifier = if (isActive) Modifier.focusRequester(activeRequester) else Modifier,
 			) {
-				if (!isActive) navigationRepository.navigate(Destinations.everflixMood(key))
+				if (activeMood != org.jellyfin.androidtv.ui.everflix.ALL_MOODS) navigationRepository.navigate(Destinations.everflixMood(org.jellyfin.androidtv.ui.everflix.ALL_MOODS))
 			}
 		}
 

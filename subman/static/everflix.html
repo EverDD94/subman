@@ -572,6 +572,9 @@ const MOODS = [["reir", "Reírme a carcajadas", ["Comedia", "Comedy"]], ["accion
   ["familia", "Verla con la familia", ["Familia", "Family", "Kids"]], ["historia", "Viajar al pasado", ["Historia", "History"]],
   ["guerra", "Sobrevivir a la guerra", ["Bélica", "War", "War & Politics"]], ["oeste", "Duelo al sol", ["Western"]],
   ["musica", "Que suene la música", ["Música", "Music"]], ["real", "Que sea de verdad", ["Documental", "Documentary"]]];
+const MOOD_GENRE = {reir: "Comedia", accion: "Acción", miedo: "Terror", aventura: "Aventura", futuro: "Ciencia ficción", magia: "Fantasía",
+  intriga: "Misterio", crimen: "Crimen", nervios: "Suspense", amor: "Romance", llorar: "Drama", pensar: "Documental y política",
+  dibujos: "Animación", familia: "Familiar", historia: "Historia", guerra: "Bélica", oeste: "Western", musica: "Música", real: "Documental"};
 let railLibsOpen = false;
 function libIcon(v) {
   const n = (v.Name || "").toLowerCase(), t = (v.CollectionType || "").toLowerCase();
@@ -594,7 +597,7 @@ function paintRail() {
     <hr class="lib">
     ${libs.length ? `<a class="lib" href="#" id="libsBtn" data-r="bibliotecas">${ico("folder")}<span>Bibliotecas</span></a>
     <div class="libs" id="libsBox" ${railLibsOpen ? "" : "hidden"}>${libs.map(v => `<a class="lib" href="#/lib/${v.Id}" data-r="lib/${v.Id}">${ico(libIcon(v))}<span>${esc(v.Name)}</span></a>`).join("")}</div>` : ""}
-    ${MOODS.map(([k, n]) => `<a class="lib mood" href="#/clas/${k}" data-r="clas/${k}">${ico("m_" + k)}<span>${n}</span></a>`).join("")}
+    <a class="lib mood" href="#/clas/all" data-r="clas/all">${ico("m_reir")}<span>¿Qué te apetece?</span></a>
     <hr>
     <a href="#/peticiones" data-r="peticiones">${ico("plus")}<span>${ADMIN ? "Descargas" : "Mis peticiones"}</span></a>
     <div class="grow"></div>
@@ -762,8 +765,8 @@ async function pageLibrary(kind, id, ) {
   }
   let genres, kindNav = "";
   if (kind === "clas") {
-    const m = MOODS.find(x => x[0] === id) || MOODS[0];
-    title = m[1]; genres = m[2].join("|");
+    const m = id === "all" ? ["all", "¿Qué te apetece?", []] : MOODS.find(x => x[0] === id) || MOODS[0];
+    title = m[1]; genres = m[2].join("|") || undefined;
     const k = new URLSearchParams(location.hash.split("?")[1] || "").get("k") || "all";
     types = k === "tv" ? "Series" : k === "movie" ? "Movie" : "Movie,Series";
     kindNav = `<nav class="kindnav">${KINDS.map(([x, t]) => `<a href="#/clas/${m[0]}${x === "all" ? "" : "?k=" + x}" class="${x === k ? "on" : ""}">${t}</a>`).join("")}</nav>`;
@@ -776,6 +779,17 @@ async function pageLibrary(kind, id, ) {
   if (kind === "clas") {
     for (let i = items.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [items[i], items[j]] = [items[j], items[i]]; }
     recent.Items = items.slice(0, 24);
+  }
+  if (kind === "clas" && id === "all" && items.length) {
+    // una fila por clasificación, con el género entre paréntesis; un título puede salir en varias
+    const moodRows = MOODS.map(([k, n, gs]) => {
+      const want = new Set(gs.map(g => g.toLowerCase()));
+      return [`${n} (${MOOD_GENRE[k]})`, items.filter(it => (it.Genres || []).some(g => want.has(g.toLowerCase().trim()))).slice(0, 40)];
+    }).filter(r => r[1].length);
+    main.innerHTML = `${kindNav}<section class="hero" id="hero"></section><div class="rows" id="rows">${moodRows.map(([t, its]) => rowHtml(t, its, "wide")).join("")}</div>`;
+    paintHero($("#hero"), moodRows.length ? moodRows[0][1][0] : items[0]);
+    wireCards($("#rows"), it => paintHero($("#hero"), it));
+    return;
   }
   if (!items.length) { main.innerHTML = `${kindNav}<div class="page"><h1>${esc(title)}</h1><p class="empty">Aún no hay nada aquí.</p></div>`; return; }
   const byGenre = {};

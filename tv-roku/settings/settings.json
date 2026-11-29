@@ -24,6 +24,13 @@
     "description": "Settings relating to playback and supported codec and media types.",
     "children": [
       {
+        "title": "Continuar viendo: solo el último capítulo",
+        "description": "De cada serie sale solo el último capítulo que dejaste a medias. Desactívalo para ver también los anteriores sin terminar.",
+        "settingName": "ef.resumeLatestPerSeries",
+        "type": "bool",
+        "default": "true"
+      },
+      {
         "title": "Always Attempt Direct Playing Video Media",
         "description": "Forces Jellyfin to try direct playing video media, Live TV excluded. Enabling this ignores all other playback support settings and will always first attempt direct playback. It also changes how transcode reason is displayed.",
         "settingName": "attemptDirectPlay",

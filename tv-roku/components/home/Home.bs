@@ -132,6 +132,7 @@ sub refresh()
 end sub
 
 sub load()
+    m.lastLoad = CreateObject("roDateTime").AsSeconds()
     m.task.job = "home"
     m.task.control = "STOP"
     m.task.control = "RUN"
@@ -333,6 +334,8 @@ sub OnScreenShown()
 
     m.rail.active = "home"
     m.rows.setFocus(true)
+    ' Everflix: lo visto en otra tele o en Jellyfin aparece al volver a Inicio
+    if isValid(m.lastLoad) and CreateObject("roDateTime").AsSeconds() - m.lastLoad > 60 then load()
     group = m.global.sceneManager.callFunc("getActiveScene")
     if isValid(group) then group.lastFocus = m.rows
 

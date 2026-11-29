@@ -505,7 +505,7 @@ end sub
 
 ' Everflix: hide Jellyfin-only settings (theme colors, home rows, codec tweaks)
 function efTrimConfig(tree as object) as object
-    keepPlayback = ["Are You Still Watching Popup", "Autoplay Episode Limit", "Bitrate Limit", "Burn in subtitle when transcoding", "Maximum Resolution", "Media Segment Actions", "Next Episode Button Time", "Text Subtitles Only", "Maximum Audio Channels"]
+    keepPlayback = ["Continuar viendo: solo el último capítulo", "Are You Still Watching Popup", "Autoplay Episode Limit", "Bitrate Limit", "Burn in subtitle when transcoding", "Maximum Resolution", "Media Segment Actions", "Next Episode Button Time", "Text Subtitles Only", "Maximum Audio Channels"]
     out = []
     for each node in tree
         if node.title = "User Interface" then continue for

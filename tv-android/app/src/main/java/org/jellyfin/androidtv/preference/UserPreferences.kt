@@ -83,6 +83,11 @@ class UserPreferences(context: Context) : SharedPreferenceStore(
 		var cinemaModeEnabled = booleanPreference("pref_enable_cinema_mode", true)
 
 		/**
+		 * Everflix: in "Continuar viendo" keep only the latest episode of each series
+		 */
+		var resumeLatestPerSeries = booleanPreference("ef_resume_latest_per_series", true)
+
+		/**
 		 * Enable still watching
 		 */
 		var stillWatchingBehavior = enumPreference("enable_still_watching", StillWatchingBehavior.DISABLED)

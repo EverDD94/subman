@@ -88,6 +88,18 @@ fun SettingsCustomizationScreen() {
 			)
 		}
 
+		item {
+			var resumeLatest by rememberPreference(userPreferences, UserPreferences.resumeLatestPerSeries)
+
+			ListButton(
+				headingContent = { Text("Continuar viendo: solo el último capítulo") },
+				trailingContent = { Checkbox(checked = resumeLatest) },
+				captionContent = { Text("De cada serie sale solo el último capítulo que dejaste a medias") },
+				onClick = { resumeLatest = !resumeLatest },
+				modifier = Modifier.focusKey("ef_resume_latest_per_series")
+			)
+		}
+
 		if (leanbackChannelWorkerAvailable) item {
 			var tvProviderEnabled by rememberPreference(userPreferences, UserPreferences.tvProviderEnabled)
 

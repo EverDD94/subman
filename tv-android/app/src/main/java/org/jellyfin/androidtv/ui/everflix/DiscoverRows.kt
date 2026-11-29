@@ -38,6 +38,7 @@ import org.jellyfin.androidtv.ui.composable.AsyncImage
 import org.jellyfin.androidtv.ui.home.HomeFragmentRow
 import org.jellyfin.androidtv.ui.presentation.CardPresenter
 import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
+import org.jellyfin.androidtv.ui.presentation.SectionHeaderItem
 
 /** What was asked for from the home screen, shared by every discover row so the cards update at once. */
 object DiscoverAsked {
@@ -51,7 +52,7 @@ class HomeFragmentDiscoverRow(private val row: DiscoverRow, private val admin: B
 		val adapter = ArrayObjectAdapter(DiscoverCardPresenter(admin))
 		row.titles.forEach { adapter.add(it) }
 		DiscoverAsked.keys.value += row.titles.filter { it.asked }.map(DiscoverAsked::key)
-		rowsAdapter.add(ListRow(HeaderItem(row.title), adapter))
+		rowsAdapter.add(ListRow(if (row.section.isBlank()) HeaderItem(row.title) else SectionHeaderItem(row.title, row.section), adapter))
 	}
 }
 

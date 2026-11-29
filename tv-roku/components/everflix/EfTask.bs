@@ -216,11 +216,9 @@ function loadHomeExtra() as object
         for each s in row.items
             items.push(suggestionItem(s, admin))
         end for
-        title = row.title
-        ' the first row from outside the library carries the divider: above is what you have, below what you could add
-        section = row.LookupCI("section")
-        if isValid(section) and section <> "" then title = "——  " + section + "  ——     " + title
-        if items.count() > 0 then rows.push({ title: title, items: items })
+        ' the first row from outside the library opens the section: above is what you have, below what you could add
+        section = row.LookupCI("section") ?? ""
+        if items.count() > 0 then rows.push({ title: row.title, items: items, section: section })
     end for
     return { rows: rows }
 end function

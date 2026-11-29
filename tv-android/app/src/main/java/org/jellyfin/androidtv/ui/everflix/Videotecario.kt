@@ -39,7 +39,7 @@ data class YtRow(val title: String, val videos: List<YtVideo>)
 data class YtStream(val url: String, val title: String)
 
 /** A home screen row of titles from TheMovieDB. */
-data class DiscoverRow(val title: String, val titles: List<DiscoverTitle>)
+data class DiscoverRow(val title: String, val titles: List<DiscoverTitle>, val section: String = "")
 
 /** Something the others asked for, as the admin sees it. */
 data class OthersRequest(
@@ -102,10 +102,9 @@ class Videotecario(jellyfinUrl: String?, private val token: String?) {
 		runCatching {
 			val body = request(URL("$base/api/pedir/home"), null, readTimeout = 30000) ?: return@runCatching emptyList()
 			Json.parseToJsonElement(body).jsonObject["rows"]?.jsonArray.orEmpty().map { it.jsonObject }.map { o ->
-				// the first row from outside the library carries the divider: above is what you have, below what you could add
-				val title = o["title"]?.jsonPrimitive?.content.orEmpty()
-				val section = o["section"]?.jsonPrimitive?.contentOrNull.orEmpty()
-				DiscoverRow(if (section.isBlank()) title else "——  $section  ——     $title", o["items"].toTitles())
+				// the first row from outside the library opens the section: above is what you have, below what you could add
+				DiscoverRow(o["title"]?.jsonPrimitive?.content.orEmpty(), o["items"].toTitles(),
+					o["section"]?.jsonPrimitive?.contentOrNull.orEmpty())
 			}.filter { it.titles.isNotEmpty() }
 		}.onFailure { Timber.w(it, "Videotecario home failed") }.getOrDefault(emptyList())
 	}

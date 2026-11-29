@@ -1023,8 +1023,8 @@ class Discover:
                      if not self.in_library(c, idx) or self._new_season(c)]
             if items:
                 out.append({"id": r["id"], "title": r["title"], "items": items})
-        if out and "section" not in out[0]:
-            out[0]["section"] = "Añadir contenido"
+        for r in out:  # todas son de «Añadir contenido»; cada aparato pone el encabezado en la primera que enseña
+            r["section"] = "Añadir contenido"
         return out
 
     _picks_cache: dict = {}

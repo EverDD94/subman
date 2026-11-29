@@ -162,6 +162,8 @@ sub render()
     r.rows.Append(m.extraRows)
     focus = m.rows.rowItemFocused
     root = CreateObject("roSGNode", "ContentNode")
+    heights = []
+    sectionShown = false
     for each row in r.rows
         keep = []
         for each item in row.items
@@ -170,11 +172,21 @@ sub render()
         if keep.count() > 0
             rowNode = root.createChild("ContentNode")
             rowNode.title = row.title
+            ' the section header ("Añadir contenido" and a thin line) goes on the first row of its section that is shown
+            section = row.LookupCI("section") ?? ""
+            if section <> "" and not sectionShown
+                rowNode.addFields({ section: section })
+                sectionShown = true
+                heights.push(446)
+            else
+                heights.push(360)
+            end if
             for each item in keep
                 rowNode.appendChild(ef.itemNode(item))
             end for
         end if
     end for
+    m.rows.rowHeights = heights
     m.rows.content = root
     m.empty.visible = root.getChildCount() = 0
     m.empty.text = "Aún no hay nada aquí."

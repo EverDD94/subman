@@ -93,6 +93,7 @@ private fun AdminScreen() {
 	var view by remember { mutableStateOf<AdminView?>(null) }
 	var failed by remember { mutableStateOf(false) }
 	var reload by remember { mutableStateOf(0) }
+	var showRequests by remember { mutableStateOf(false) }
 	LaunchedEffect(client, reload) {
 		val v = client.admin()
 		failed = v == null
@@ -103,26 +104,34 @@ private fun AdminScreen() {
 		MainRail(MainToolbarActiveButton.Requests)
 		Column(Modifier.fillMaxSize().padding(start = 24.dp, top = 40.dp, end = 48.dp)) {
 			Text("DESCARGAS", color = Color(0xFFF4F2EE), fontSize = 30.sp, fontWeight = FontWeight.W800)
+			val v = view
+			val waiting = v?.requests.orEmpty().count { it.state == "pendiente" }
+			Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+				TabPill("Descargas", !showRequests) { showRequests = false }
+				TabPill(if (waiting > 0) "Peticiones ($waiting)" else "Peticiones", showRequests) { showRequests = true }
+			}
 			Text(
-				"Primero lo que han pedido los demás (pulsa OK para aprobar o rechazar) y luego lo que se está bajando.",
+				if (showRequests) "Lo que te han pedido, quién lo pidió y cómo va. Pulsa OK en una pendiente para aprobarla o rechazarla."
+				else "Lo que se está bajando ahora.",
 				color = Color(0xFF9AA0AD),
 				fontSize = 14.sp,
-				modifier = Modifier.padding(top = 6.dp, bottom = 20.dp),
+				modifier = Modifier.padding(top = 10.dp, bottom = 20.dp),
 			)
-			val v = view
-			val pending = v?.requests.orEmpty().filter { it.status == "pendiente" }
 			when {
 				failed -> Text("No puedo hablar con Videotecario ahora mismo.", color = Color(0xFF9AA0AD), fontSize = 16.sp)
 				v == null -> Text("Cargando…", color = Color(0xFF9AA0AD))
-				pending.isEmpty() && v.downloads.isEmpty() -> Text("No hay nada pendiente ni bajándose. Busca algo en Buscar y pulsa «Descargar».", color = Color(0xFF9AA0AD), fontSize = 16.sp)
-				else -> LazyVerticalGrid(
+				showRequests && v.requests.isEmpty() -> Text("Nadie ha pedido nada.", color = Color(0xFF9AA0AD), fontSize = 16.sp)
+				!showRequests && v.downloads.isEmpty() -> Text("No se está bajando nada. Busca algo en Buscar y pulsa «Descargar».", color = Color(0xFF9AA0AD), fontSize = 16.sp)
+				showRequests -> LazyVerticalGrid(
 					columns = GridCells.Adaptive(130.dp),
 					horizontalArrangement = Arrangement.spacedBy(16.dp),
 					verticalArrangement = Arrangement.spacedBy(20.dp),
 					contentPadding = PaddingValues(bottom = 32.dp),
 				) {
-					items(pending) { r ->
-						StatusCard(r.title, r.year, r.poster, "Pide " + r.who.joinToString(", "), Color(0xFFB8862B), null) {
+					items(v.requests) { r ->
+						val pendingOne = r.state == "pendiente"
+						val (label, color) = if (pendingOne) "Esperando tu respuesta" to Color(0xFFB8862B) else statusLabel(r.status)
+						val ask: (() -> Unit)? = if (!pendingOne) null else ({
 							android.app.AlertDialog.Builder(context)
 								.setTitle(r.title)
 								.setItems(arrayOf("Aprobar", "Rechazar", "Ahora no")) { _, which ->
@@ -133,8 +142,16 @@ private fun AdminScreen() {
 									}
 								}
 								.show()
-						}
+						})
+						StatusCard(r.title, r.year, r.poster, label, color, "Pidió: " + r.who.joinToString(", "), ask, alwaysNote = true)
 					}
+				}
+				else -> LazyVerticalGrid(
+					columns = GridCells.Adaptive(130.dp),
+					horizontalArrangement = Arrangement.spacedBy(16.dp),
+					verticalArrangement = Arrangement.spacedBy(20.dp),
+					contentPadding = PaddingValues(bottom = 32.dp),
+				) {
 					items(v.downloads) { d ->
 						val (label, color) = downloadLabel(d.state)
 						StatusCard(d.title + (d.season?.let { " · T$it" } ?: ""), d.year, d.poster, label, color, null, null)
@@ -185,7 +202,29 @@ private fun RequestCard(request: MyRequest) {
 }
 
 @Composable
-private fun StatusCard(title: String, year: Int?, poster: String, label: String, color: Color, why: String?, onClick: (() -> Unit)?) {
+private fun TabPill(text: String, selected: Boolean, onClick: () -> Unit) {
+	val interaction = remember { MutableInteractionSource() }
+	val focused by interaction.collectIsFocusedAsState()
+	val bg = when {
+		focused -> Color(0xFFF4F2EE)
+		selected -> Color(0xFF3D63E0)
+		else -> Color(0x24FFFFFF)
+	}
+	Text(
+		text,
+		color = if (focused) Color(0xFF0B0D12) else Color.White,
+		fontSize = 16.sp,
+		fontWeight = FontWeight.W700,
+		modifier = Modifier
+			.clip(RoundedCornerShape(50))
+			.background(bg)
+			.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+			.padding(horizontal = 22.dp, vertical = 10.dp),
+	)
+}
+
+@Composable
+private fun StatusCard(title: String, year: Int?, poster: String, label: String, color: Color, why: String?, onClick: (() -> Unit)?, alwaysNote: Boolean = false) {
 	val interaction = remember { MutableInteractionSource() }
 	val focused by interaction.collectIsFocusedAsState()
 	val click = if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick) else Modifier.focusable(interactionSource = interaction)
@@ -216,6 +255,6 @@ private fun StatusCard(title: String, year: Int?, poster: String, label: String,
 			overflow = TextOverflow.Ellipsis,
 			modifier = Modifier.padding(top = 6.dp),
 		)
-		if (focused && why != null) Text(why, color = Color(0xFF9AA0AD), fontSize = 11.sp)
+		if ((focused || alwaysNote) && why != null) Text(why, color = Color(0xFF9AA0AD), fontSize = 11.sp)
 	}
 }

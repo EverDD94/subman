@@ -649,11 +649,10 @@ async function homeRows() {
     jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated"}).catch(() => null),
     jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated", IsFavorite: true}).catch(() => null),
     jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: "Movie,Episode", IsPlayed: true, SortBy: "DatePlayed", SortOrder: "Descending", Limit: 80, Fields: "Genres", EnableTotalRecordCount: false}).catch(() => null)]);
-  // Recomendado: por los géneros de lo que más ves; sin historial, un trozo que cambia cada día
-  const p = {...forYou, IsPlayed: false};
+  // Recomendado: de los géneros de lo que más ves, bien valorado y al azar, para que cambie cada vez
+  const p = {...forYou, IsPlayed: false, SortBy: "Random", MinCommunityRating: 0.1};
   const genres = await favouriteGenres((played || {}).Items || []);
-  if (genres.length) { p.Genres = genres.join("|"); p.SortBy = "CommunityRating"; }
-  else { const d = new Date(), day = Math.floor((d - new Date(d.getFullYear(), 0, 1)) / 864e5) + 1; p.SortBy = "PremiereDate"; p.StartIndex = (day * 7) % 120; }
+  if (genres.length) { p.Genres = genres.join("|"); p.MinCommunityRating = 6; }
   const skip = await courseIds();
   if (skip.length) p.ExcludeItemIds = skip.join(",");
   const rec = await jf(`/Users/${U()}/Items`, p).catch(() => null);

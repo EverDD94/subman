@@ -22,6 +22,21 @@ namespace ef
         return f
     end function
 
+    ' Clasificaciones como las de Descubrir en Videotecario: cada una junta géneros de Jellyfin (películas y series)
+    function moods() as object
+        return [
+            ["reir", "Reírme a carcajadas", "Comedia|Comedy"], ["accion", "Golpes y adrenalina", "Acción|Action|Action & Adventure"],
+            ["miedo", "Pasar miedo", "Terror|Horror"], ["aventura", "Irme de viaje sin moverme", "Aventura|Adventure|Action & Adventure"],
+            ["futuro", "Viajar al futuro", "Ciencia ficción|Science Fiction|Sci-Fi & Fantasy"], ["magia", "Creer en la magia", "Fantasía|Fantasy|Sci-Fi & Fantasy"],
+            ["intriga", "Adivinar quién fue", "Misterio|Mystery"], ["crimen", "Ver cómo se tuerce la ley", "Crimen|Crime"],
+            ["nervios", "Comerme las uñas", "Suspense|Thriller"], ["amor", "Enamorarme un poco", "Romance"], ["llorar", "Llorar un poco", "Drama"],
+            ["pensar", "Algo que me haga pensar", "Documental|Documentary|War & Politics"], ["dibujos", "Volver a ser niño", "Animación|Animation"],
+            ["familia", "Verla con la familia", "Familia|Family|Kids"], ["historia", "Viajar al pasado", "Historia|History"],
+            ["guerra", "Sobrevivir a la guerra", "Bélica|War|War & Politics"], ["oeste", "Duelo al sol", "Western"],
+            ["musica", "Que suene la música", "Música|Music"], ["real", "Que sea de verdad", "Documental|Documentary"]
+        ]
+    end function
+
     ' Fields we ask Jellyfin for in every Everflix list
     function fields() as string
         return "Overview,Genres,ProviderIds,MediaSources,MediaStreams,ParentId,PrimaryImageAspectRatio,ProductionYear,OfficialRating,CommunityRating,ChildCount,RecursiveItemCount"

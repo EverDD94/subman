@@ -82,6 +82,30 @@ import timber.log.Timber
 const val EXTRA_ALL = "everflix_all"
 const val ALL_SERIES = "series"
 const val ALL_MOVIES = "movies"
+const val EXTRA_MOOD = "everflix_mood"
+
+/** Clasificaciones como las de Descubrir en Videotecario: cada una junta géneros de Jellyfin (películas y series). */
+val EVERFLIX_MOODS = listOf(
+	Triple("reir", "Reírme a carcajadas", setOf("Comedia", "Comedy")),
+	Triple("accion", "Golpes y adrenalina", setOf("Acción", "Action", "Action & Adventure")),
+	Triple("miedo", "Pasar miedo", setOf("Terror", "Horror")),
+	Triple("aventura", "Irme de viaje sin moverme", setOf("Aventura", "Adventure", "Action & Adventure")),
+	Triple("futuro", "Viajar al futuro", setOf("Ciencia ficción", "Science Fiction", "Sci-Fi & Fantasy")),
+	Triple("magia", "Creer en la magia", setOf("Fantasía", "Fantasy", "Sci-Fi & Fantasy")),
+	Triple("intriga", "Adivinar quién fue", setOf("Misterio", "Mystery")),
+	Triple("crimen", "Ver cómo se tuerce la ley", setOf("Crimen", "Crime")),
+	Triple("nervios", "Comerme las uñas", setOf("Suspense", "Thriller")),
+	Triple("amor", "Enamorarme un poco", setOf("Romance")),
+	Triple("llorar", "Llorar un poco", setOf("Drama")),
+	Triple("pensar", "Algo que me haga pensar", setOf("Documental", "Documentary", "War & Politics")),
+	Triple("dibujos", "Volver a ser niño", setOf("Animación", "Animation")),
+	Triple("familia", "Verla con la familia", setOf("Familia", "Family", "Kids")),
+	Triple("historia", "Viajar al pasado", setOf("Historia", "History")),
+	Triple("guerra", "Sobrevivir a la guerra", setOf("Bélica", "War", "War & Politics")),
+	Triple("oeste", "Duelo al sol", setOf("Western")),
+	Triple("musica", "Que suene la música", setOf("Música", "Music")),
+	Triple("real", "Que sea de verdad", setOf("Documental", "Documentary")),
+)
 private const val PAGE_SIZE = 300
 
 class LibraryFragment : Fragment() {
@@ -90,30 +114,31 @@ class LibraryFragment : Fragment() {
 			requireArguments().getString(Extras.Folder)?.let { Json.decodeFromString(BaseItemDto.serializer(), it) }
 		}
 		val allShows = remember { requireArguments().getString(EXTRA_ALL) == ALL_SERIES }
-		LibraryScreen(library, allShows)
+		val mood = remember { requireArguments().getString(EXTRA_MOOD)?.let { k -> EVERFLIX_MOODS.firstOrNull { it.first == k } } }
+		LibraryScreen(library, allShows, mood)
 	}
 }
 
 @Composable
-private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean) {
+private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple<String, String, Set<String>>? = null) {
 	val api = koinInject<ApiClient>()
 	val navigationRepository = koinInject<NavigationRepository>()
 	// Without a library this is the whole catalogue of one kind (the "Películas" and "Series" menu entries)
 	val kinds = when (library?.collectionType) {
-		null -> setOf(if (allShows) BaseItemKind.SERIES else BaseItemKind.MOVIE)
+		null -> if (mood != null) setOf(BaseItemKind.SERIES, BaseItemKind.MOVIE) else setOf(if (allShows) BaseItemKind.SERIES else BaseItemKind.MOVIE)
 		CollectionType.TVSHOWS -> setOf(BaseItemKind.SERIES)
 		CollectionType.MOVIES -> setOf(BaseItemKind.MOVIE)
 		CollectionType.BOXSETS -> setOf(BaseItemKind.BOX_SET)
 		else -> setOf(BaseItemKind.SERIES, BaseItemKind.MOVIE, BaseItemKind.VIDEO)
 	}
-	val title = library?.name ?: if (allShows) "Series" else "Películas"
+	val title = library?.name ?: mood?.second ?: if (allShows) "Series" else "Películas"
 
 	var items by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
 	var current by remember { mutableStateOf<BaseItemDto?>(null) }
 	val firstCard = remember { FocusRequester() }
 
 	// The whole library is needed to sort it into genre rows: pages of 300 with the light field set
-	LaunchedEffect(library?.id, allShows) {
+	LaunchedEffect(library?.id, allShows, mood?.first) {
 		val all = mutableListOf<BaseItemDto>()
 		while (true) {
 			val page = withContext(Dispatchers.IO) {
@@ -122,6 +147,7 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean) {
 						parentId = library?.id,
 						recursive = true,
 						includeItemTypes = kinds,
+						genres = mood?.third,
 						sortBy = setOf(ItemSortBy.DATE_CREATED),
 						sortOrder = setOf(SortOrder.DESCENDING),
 						fields = ItemRepository.browseFields,
@@ -146,11 +172,12 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean) {
 		Row(Modifier.fillMaxSize()) {
 			MainRail(
 				when {
-					library != null -> MainToolbarActiveButton.None
+					library != null || mood != null -> MainToolbarActiveButton.None
 					allShows -> MainToolbarActiveButton.Series
 					else -> MainToolbarActiveButton.Movies
 				},
 				activeLibrary = library?.id,
+				activeMood = mood?.first,
 			)
 
 			Column(Modifier.fillMaxSize()) {

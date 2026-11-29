@@ -43,6 +43,9 @@ sub onEverflixJump(data as object)
     else if target.left(4) = "lib:"
         group = CreateObject("roSGNode", "EfLibrary")
         group.setup = { kind: "library", libraryId: target.mid(4) }
+    else if target.left(5) = "mood:"
+        group = CreateObject("roSGNode", "EfLibrary")
+        group.setup = { kind: "mood", mood: target.mid(5) }
     else if target = "requests"
         group = CreateObject("roSGNode", "EfRequests")
     else if target = "profile"

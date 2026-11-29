@@ -51,7 +51,14 @@ img{display:block}
 /* ---- menú lateral (como la tele) ---- */
 #rail{position:fixed;left:0;top:0;bottom:0;width:var(--rail);z-index:30;display:flex;flex-direction:column;gap:4px;padding:22px 12px;
   background:linear-gradient(90deg,rgba(11,13,18,.95),rgba(11,13,18,.0));transition:width .22s ease,background .22s}
-#rail:hover,#rail:focus-within{width:250px;background:#000}
+#rail:hover,#rail:focus-within{width:250px;background:transparent}
+#rail::before{content:"";position:absolute;inset:0 -170px 0 0;z-index:-1;pointer-events:none;opacity:0;transition:opacity .22s;
+  background:linear-gradient(90deg,#000 0%,#000 38%,rgba(0,0,0,.85) 60%,rgba(0,0,0,.45) 82%,rgba(0,0,0,0) 100%)}
+#rail:hover::before,#rail:focus-within::before{opacity:1}
+#rail{overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+#rail .libs[hidden]{display:none}
+#rail .libs{display:flex;flex-direction:column;gap:4px}
+#rail a.mood svg{opacity:.8}
 #rail .brand{height:52px;display:flex;align-items:center;padding-left:6px;margin-bottom:18px;overflow:hidden}
 #rail .brand .e{width:38px;flex:none}
 #rail .brand .full{height:34px;margin-left:-2px;display:none}
@@ -536,6 +543,17 @@ function openItem(it) {
 }
 
 // ---------- menú lateral ----------
+// clasificaciones como las de Descubrir en Videotecario: cada una junta géneros de Jellyfin (los de películas y los de series)
+const MOODS = [["reir", "Reírme a carcajadas", ["Comedia", "Comedy"]], ["accion", "Golpes y adrenalina", ["Acción", "Action", "Action & Adventure"]],
+  ["miedo", "Pasar miedo", ["Terror", "Horror"]], ["aventura", "Irme de viaje sin moverme", ["Aventura", "Adventure", "Action & Adventure"]],
+  ["futuro", "Viajar al futuro", ["Ciencia ficción", "Science Fiction", "Sci-Fi & Fantasy"]], ["magia", "Creer en la magia", ["Fantasía", "Fantasy", "Sci-Fi & Fantasy"]],
+  ["intriga", "Adivinar quién fue", ["Misterio", "Mystery"]], ["crimen", "Ver cómo se tuerce la ley", ["Crimen", "Crime"]],
+  ["nervios", "Comerme las uñas", ["Suspense", "Thriller"]], ["amor", "Enamorarme un poco", ["Romance"]], ["llorar", "Llorar un poco", ["Drama"]],
+  ["pensar", "Algo que me haga pensar", ["Documental", "Documentary", "War & Politics"]], ["dibujos", "Volver a ser niño", ["Animación", "Animation"]],
+  ["familia", "Verla con la familia", ["Familia", "Family", "Kids"]], ["historia", "Viajar al pasado", ["Historia", "History"]],
+  ["guerra", "Sobrevivir a la guerra", ["Bélica", "War", "War & Politics"]], ["oeste", "Duelo al sol", ["Western"]],
+  ["musica", "Que suene la música", ["Música", "Music"]], ["real", "Que sea de verdad", ["Documental", "Documentary"]]];
+let railLibsOpen = false;
 function libIcon(v) {
   const n = (v.Name || "").toLowerCase(), t = (v.CollectionType || "").toLowerCase();
   if (n.includes("academy") || n.includes("curso")) return "cap";
@@ -554,14 +572,19 @@ function paintRail() {
     <a href="#/peliculas" data-r="peliculas">${ico("movie")}<span>Películas</span></a>
     <a href="#/series" data-r="series">${ico("tv")}<span>Series</span></a>
     <a href="#/youtube" data-r="youtube">${ico("yt")}<span>4ETUBE</span></a>
-    ${libs.length ? "<hr class='lib'>" : ""}
-    ${libs.map(v => `<a class="lib" href="#/lib/${v.Id}" data-r="lib/${v.Id}">${ico(libIcon(v))}<span>${esc(v.Name)}</span></a>`).join("")}
+    <hr class="lib">
+    ${libs.length ? `<a class="lib" href="#" id="libsBtn" data-r="bibliotecas">${ico("folder")}<span>Bibliotecas</span></a>
+    <div class="libs" id="libsBox" ${railLibsOpen ? "" : "hidden"}>${libs.map(v => `<a class="lib" href="#/lib/${v.Id}" data-r="lib/${v.Id}">${ico(libIcon(v))}<span>${esc(v.Name)}</span></a>`).join("")}</div>` : ""}
+    ${MOODS.map(([k, n]) => `<a class="lib mood" href="#/clas/${k}" data-r="clas/${k}">${ico("star")}<span>${n}</span></a>`).join("")}
     <hr>
     <a href="#/peticiones" data-r="peticiones">${ico("plus")}<span>${ADMIN ? "Descargas" : "Mis peticiones"}</span></a>
     <div class="grow"></div>
     <a href="#/perfil" data-r="perfil">${avatar}<span>${esc(me.Name)}</span></a>`;
 }
 function markRail(r) {
+  const b = $("#libsBtn");
+  if (b && !b.onclick) b.onclick = e => { e.preventDefault(); railLibsOpen = !railLibsOpen; $("#libsBox").hidden = !railLibsOpen; };
+  if (r.startsWith("lib/") && $("#libsBox")) { railLibsOpen = true; $("#libsBox").hidden = false; }
   document.querySelectorAll("#rail a").forEach(a => a.classList.toggle("on", a.dataset.r === r || (r.startsWith("ficha") && false)));
 }
 
@@ -577,14 +600,14 @@ async function route() {
   if (parts[0] !== "ver") closePlayer(true);
   closeWatch();
   if (parts[0] === "ver") return startPlay(parts[1], q.get("t") === "0");
-  markRail(parts[0] === "lib" ? path : parts[0]);
+  markRail(["lib", "clas"].includes(parts[0]) ? path : parts[0]);
   const main = $("#main");
   main.innerHTML = `<div class="loading"><div class="spin"></div>Cargando…</div>`;
   window.scrollTo({top: 0});
   store.clear();
   try {
     const page = {"": pageHome, buscar: pageSearch, peliculas: () => pageLibrary("movies"), series: () => pageLibrary("series"),
-      lib: () => pageLibrary("lib", parts[1]), ficha: () => pageDetails(parts[1], q), persona: () => pagePerson(parts[1]),
+      lib: () => pageLibrary("lib", parts[1]), clas: () => pageLibrary("clas", parts[1]), ficha: () => pageDetails(parts[1], q), persona: () => pagePerson(parts[1]),
       peticiones: pageRequests, youtube: pageYouTube, perfil: pageProfile}[parts[0]] || pageHome;
     await page(main, () => seq === routeSeq);
   } catch (e) {
@@ -718,7 +741,12 @@ async function pageLibrary(kind, id, ) {
     const t = (v.CollectionType || "").toLowerCase();
     types = t === "tvshows" ? "Series" : t === "movies" ? "Movie" : t === "music" ? "MusicAlbum" : "";
   }
-  const base = {Recursive: true, IncludeItemTypes: types, ParentId: parent, Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false};
+  let genres;
+  if (kind === "clas") {
+    const m = MOODS.find(x => x[0] === id) || MOODS[0];
+    title = m[1]; types = "Movie,Series"; genres = m[2].join("|");
+  }
+  const base = {Recursive: true, IncludeItemTypes: types, ParentId: parent, Genres: genres, Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false};
   const [recent, all] = await Promise.all([jf(`/Users/${U()}/Items`, {...base, SortBy: "DateCreated", SortOrder: "Descending", Limit: 24}),
                                            jf(`/Users/${U()}/Items`, {...base, SortBy: "SortName"})]);
   const items = all.Items || [];

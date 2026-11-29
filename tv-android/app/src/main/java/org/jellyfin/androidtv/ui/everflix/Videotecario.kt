@@ -50,6 +50,7 @@ data class OthersRequest(
 	val poster: String,
 	val status: String,
 	val who: List<String>,
+	val state: String = "",
 )
 
 /** A row of the download queue. */
@@ -153,6 +154,7 @@ class Videotecario(jellyfinUrl: String?, private val token: String?) {
 					poster = o["poster"]?.jsonPrimitive?.contentOrNull.orEmpty(),
 					status = o["status"]?.jsonPrimitive?.content.orEmpty(),
 					who = o["who"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content },
+					state = o["state"]?.jsonPrimitive?.contentOrNull.orEmpty(),
 				)
 			}
 			val downloads = root["downloads"]?.jsonArray.orEmpty().map { it.jsonObject }.map { o ->

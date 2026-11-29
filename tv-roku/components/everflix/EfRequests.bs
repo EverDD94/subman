@@ -18,9 +18,18 @@ sub init()
     m.decideTask = CreateObject("roSGNode", "EfTask")
     m.decideTask.observeField("result", "onDecided")
     m.grid.observeField("itemSelected", "onItemSelected")
+    m.tab = "dl"
+    m.onTabs = false
+    m.tabFocus = 0
     if m.admin
         m.top.findNode("heading").text = "DESCARGAS"
-        m.top.findNode("sub").text = "Primero lo que han pedido los demás (pulsa OK para aprobar o rechazar) y luego lo que se está bajando."
+        m.top.findNode("tabs").visible = true
+        m.top.findNode("tabDlText").font = ef.font(ef.FONT_BOLD, 26)
+        m.top.findNode("tabPetText").font = ef.font(ef.FONT_BOLD, 26)
+        m.top.findNode("sub").translation = [170, 214]
+        m.empty.translation = [170, 300]
+        m.grid.translation = [170, 290]
+        paintTabs()
     end if
     load()
 end sub
@@ -80,38 +89,103 @@ sub onLoaded()
     if not m.rail.hasFocus() then m.grid.setFocus(true)
 end sub
 
-sub showAdmin(data as object)
-    m.entries = []
-    content = CreateObject("roSGNode", "ContentNode")
-    for each it in (data.LookupCI("requests") ?? [])
-        if it.LookupCI("status") = "pendiente"
-            who = ""
-            if isValid(it.LookupCI("who")) then who = it.who.join(", ")
-            addTile(content, it, "Pide " + who, "0xB8862BFF", { request: it })
+sub paintTabs()
+    waiting = 0
+    if isValid(m.data)
+        for each it in (m.data.LookupCI("requests") ?? [])
+            if it.LookupCI("state") = "pendiente" then waiting = waiting + 1
+        end for
+    end if
+    pet = "Peticiones"
+    if waiting > 0 then pet = pet + " (" + waiting.toStr() + ")"
+    m.top.findNode("tabPetText").text = pet
+    tabs = [["dl", "tabDlBg", "tabDlText"], ["pet", "tabPetBg", "tabPetText"]]
+    for i = 0 to 1
+        t = tabs[i]
+        bg = m.top.findNode(t[1])
+        tx = m.top.findNode(t[2])
+        if m.onTabs and m.tabFocus = i
+            bg.blendColor = "0xFFFFFFFF"
+            bg.opacity = 1.0
+            tx.color = "0x0B0D12FF"
+        else if m.tab = t[0]
+            bg.blendColor = "0x3D63E0FF"
+            bg.opacity = 1.0
+            tx.color = "0xFFFFFFFF"
+        else
+            bg.blendColor = "0xFFFFFFFF"
+            bg.opacity = 0.14
+            tx.color = "0xF4F2EEFF"
         end if
     end for
-    for each it in (data.LookupCI("downloads") ?? [])
-        st = downloadStatus(it.LookupCI("state") ?? "")
-        title = it.LookupCI("title") ?? ""
-        if isValid(it.LookupCI("season")) then it.title = title + " · T" + it.season.toStr()
-        addTile(content, it, st.label, st.color, {})
-    end for
+    if m.tab = "pet"
+        m.top.findNode("sub").text = "Lo que te han pedido, quién lo pidió y cómo va. Pulsa OK en una pendiente para aprobarla o rechazarla."
+    else
+        m.top.findNode("sub").text = "Lo que se está bajando ahora."
+    end if
+end sub
+
+function requestStatus(it as object) as object
+    if it.LookupCI("state") = "pendiente" then return { label: "Esperando tu respuesta", color: "0xB8862BFF" }
+    return statusOf(it.LookupCI("status") ?? "")
+end function
+
+sub showAdmin(data as object)
+    m.data = data
+    paintTabs()
+    m.entries = []
+    content = CreateObject("roSGNode", "ContentNode")
+    if m.tab = "pet"
+        for each it in (data.LookupCI("requests") ?? [])
+            who = ""
+            if isValid(it.LookupCI("who")) then who = "Pidió: " + it.who.join(", ")
+            st = requestStatus(it)
+            extra = {}
+            if it.LookupCI("state") = "pendiente" then extra = { request: it }
+            addTile(content, it, st.label, st.color, extra, who)
+        end for
+    else
+        for each it in (data.LookupCI("downloads") ?? [])
+            st = downloadStatus(it.LookupCI("state") ?? "")
+            title = it.LookupCI("title") ?? ""
+            if isValid(it.LookupCI("season")) then it.title = title + " · T" + it.season.toStr()
+            addTile(content, it, st.label, st.color, {}, "")
+        end for
+    end if
     if content.getChildCount() = 0
         m.empty.visible = true
-        m.empty.text = "No hay nada pendiente ni bajándose. Busca algo en Buscar y pulsa «Descargar»."
+        if m.tab = "pet"
+            m.empty.text = "Nadie ha pedido nada."
+        else
+            m.empty.text = "No se está bajando nada. Busca algo en Buscar y pulsa «Descargar»."
+        end if
         m.grid.content = invalid
+        if not m.rail.hasFocus() then focusTabs()
         return
     end if
     m.empty.visible = false
     m.grid.content = content
-    if not m.rail.hasFocus() then m.grid.setFocus(true)
+    if not m.rail.hasFocus() and not m.onTabs then m.grid.setFocus(true)
 end sub
 
-sub addTile(content as object, it as object, status as string, color as string, extra as object)
+sub focusTabs()
+    m.onTabs = true
+    m.tabFocus = 0
+    if m.tab = "pet" then m.tabFocus = 1
+    m.top.setFocus(true)
+    paintTabs()
+end sub
+
+sub leaveTabs()
+    m.onTabs = false
+    paintTabs()
+end sub
+
+sub addTile(content as object, it as object, status as string, color as string, extra as object, note = "" as string)
     title = it.LookupCI("title") ?? ""
     if isValid(it.LookupCI("year")) then title = title + ` (${it.year})`
     node = content.createChild("HomeData")
-    node.json = { Id: "", Name: title, Type: "Request", image: it.LookupCI("poster") ?? "", title: title, status: status, statusColor: color, note: "" }
+    node.json = { Id: "", Name: title, Type: "Request", image: it.LookupCI("poster") ?? "", title: title, status: status, statusColor: color, note: note }
     m.entries.push(extra)
 end sub
 
@@ -154,8 +228,13 @@ sub onRailSelected()
 end sub
 
 sub onRailLeave()
-    if isValid(m.grid.content) and m.grid.content.getChildCount() > 0
+    if m.admin and m.onTabs
+        focusTabs()
+    else if isValid(m.grid.content) and m.grid.content.getChildCount() > 0
+        if m.admin then leaveTabs()
         m.grid.setFocus(true)
+    else if m.admin
+        focusTabs()
     else
         m.top.setFocus(true)
     end if
@@ -170,7 +249,38 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    if m.admin and m.onTabs
+        if key = "right" and m.tabFocus = 0
+            m.tabFocus = 1
+            paintTabs()
+            return true
+        end if
+        if key = "left" and m.tabFocus = 1
+            m.tabFocus = 0
+            paintTabs()
+            return true
+        end if
+        if key = "OK"
+            want = "dl"
+            if m.tabFocus = 1 then want = "pet"
+            if want <> m.tab
+                m.tab = want
+                if isValid(m.data) then showAdmin(m.data)
+            end if
+            return true
+        end if
+        if key = "down" and isValid(m.grid.content) and m.grid.content.getChildCount() > 0
+            leaveTabs()
+            m.grid.setFocus(true)
+            return true
+        end if
+    end if
+    if key = "up" and m.admin and m.grid.hasFocus()
+        focusTabs()
+        return true
+    end if
     if key = "left"
+        if m.admin then leaveTabs()
         m.rail.callFunc("focusIn")
         return true
     end if

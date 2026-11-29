@@ -6,6 +6,16 @@
     <Label id="heading" translation="[170, 70]" text="MIS PETICIONES" color="0xF4F2EEFF" />
     <Label id="sub" translation="[170, 136]" width="1600" color="0x9AA0ADFF" text="Lo que has pedido. Se descarga cuando se aprueba y aparece solo en tu biblioteca." />
     <Label id="empty" translation="[170, 220]" width="1600" color="0x9AA0ADFF" text="Cargando…" />
+    <Group id="tabs" translation="[170, 132]" visible="false">
+      <Group id="tabDl">
+        <Poster id="tabDlBg" uri="pkg:/images/everflix/pill.9.png" width="250" height="60" />
+        <Label id="tabDlText" width="250" height="60" horizAlign="center" vertAlign="center" text="Descargas" />
+      </Group>
+      <Group id="tabPet" translation="[270, 0]">
+        <Poster id="tabPetBg" uri="pkg:/images/everflix/pill.9.png" width="300" height="60" />
+        <Label id="tabPetText" width="300" height="60" horizAlign="center" vertAlign="center" text="Peticiones" />
+      </Group>
+    </Group>
     <MarkupGrid
       id="grid"
       translation="[170, 220]"

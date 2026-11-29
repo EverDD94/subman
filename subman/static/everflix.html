@@ -254,6 +254,9 @@ main{margin-left:var(--rail);min-height:100vh;position:relative}
 .req .t span{color:var(--muted);font-size:14px}
 .req .a{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .req .btn{min-height:40px;padding:0 16px;font-size:14px}
+.reqtabs{display:flex;gap:10px;padding:0 56px;margin:6px 0 4px}
+.reqtabs .pill{cursor:pointer;font-size:16px;padding:10px 20px}
+.reqtabs .badge{display:inline-block;min-width:22px;margin-left:6px;padding:1px 7px;border-radius:999px;background:#c99a2e;color:#0b0d12;font-size:13px}
 .page h2.sec{font:800 22px var(--font);margin:30px 56px 14px}
 
 /* ---- reproductor ---- */
@@ -1312,16 +1315,21 @@ function reqRow(r, status, acts = "") {
     <div class="t"><b>${esc(r.title)}${r.year ? ` <span>(${r.year})</span>` : ""}</b><span>${r.kind === "tv" ? "Serie" : "Película"}${r.season ? " · Temporada " + r.season : ""}${r.who ? " · Pedida por " + esc(r.who.join(", ")) : ""}</span></div>
     <div class="a"><span class="pill ${status[1] || ""}">${esc(status[0])}</span>${acts}</div></div>`;
 }
+const REQ_TAB = {v: "dl"};
 async function pageRequests(main) {
   setStage("");
   if (ADMIN) {
     const r = await vt("/api/pedir/admin");
     if (!r.ok) { main.innerHTML = `<div class="page"><h1>Descargas</h1><p class="empty">${esc(r.error || "Videotecario no respondió.")}</p></div>`; return; }
     const reqs = r.requests || [], dls = r.downloads || [];
-    main.innerHTML = `<div class="page"><h1>Descargas</h1><p class="sub">Primero lo que han pedido los demás y luego lo que se está bajando.</p>
-      <h2 class="sec">Peticiones</h2><div class="reqs">${reqs.map((x, i) => reqRow(x, x.status === "pendiente" || x.state === "pendiente" ? ["Esperando tu respuesta", "warn"] : REQ_STATE[x.status] || ["Esperando aprobación", ""],
-        x.state === "pendiente" ? `<button class="btn blue" data-d="${i}" data-ok="1">Aprobar</button><button class="btn" data-d="${i}" data-ok="0">Rechazar</button>` : "")).join("") || `<p class="empty" style="padding:0">Nadie ha pedido nada.</p>`}</div>
-      <h2 class="sec">Descargando</h2><div class="reqs">${dls.map(x => reqRow(x, DL_STATE[x.state] || ["En cola", ""])).join("") || `<p class="empty" style="padding:0">No se está bajando nada.</p>`}</div></div>`;
+    const tab = REQ_TAB.v, waiting = reqs.filter(x => x.state === "pendiente").length;
+    const tabs = `<div class="reqtabs"><button class="pill ${tab === "dl" ? "on" : ""}" data-tab="dl">Descargas</button><button class="pill ${tab === "pet" ? "on" : ""}" data-tab="pet">Peticiones${waiting ? ` <b class="badge">${waiting}</b>` : ""}</button></div>`;
+    const body = tab === "pet"
+      ? `<p class="sub">Lo que te han pedido: quién lo pidió y cómo va. Si lo apruebas pasa a «Por conseguir» y se busca para descargar.</p><div class="reqs">${reqs.map((x, i) => reqRow(x, x.state === "pendiente" ? ["Esperando tu respuesta", "warn"] : REQ_STATE[x.status] || ["Esperando aprobación", ""],
+        x.state === "pendiente" ? `<button class="btn blue" data-d="${i}" data-ok="1">Aprobar</button><button class="btn" data-d="${i}" data-ok="0">Rechazar</button>` : "")).join("") || `<p class="empty" style="padding:0">Nadie ha pedido nada.</p>`}</div>`
+      : `<p class="sub">Lo que se está bajando ahora.</p><div class="reqs">${dls.map(x => reqRow(x, DL_STATE[x.state] || ["En cola", ""])).join("") || `<p class="empty" style="padding:0">No se está bajando nada.</p>`}</div>`;
+    main.innerHTML = `<div class="page"><h1>Descargas</h1>${tabs}${body}</div>`;
+    main.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { REQ_TAB.v = b.dataset.tab; pageRequests(main); });
     main.querySelectorAll("[data-d]").forEach(b => b.onclick = async () => {
       const x = reqs[+b.dataset.d];
       const res = await vt("/api/pedir/decide", {kind: x.kind, tmdb: x.tmdb, accept: b.dataset.ok === "1"});

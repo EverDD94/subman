@@ -84,7 +84,7 @@ function loadHome() as object
 
     resume = { MediaTypes: "Video", Limit: 30 }
     resume.Append(common)
-    nextUp = { UserId: efUid(), Limit: 30, EnableResumable: true, EnableRewatching: false }
+    nextUp = { UserId: efUid(), Limit: 30, EnableResumable: false, EnableRewatching: false }
     nextUp.Append(common)
     latest = { SortBy: "DateCreated" }
     latest.Append(forYou)
@@ -115,8 +115,7 @@ function loadHome() as object
     if skip.count() > 0 then p.ExcludeItemIds = skip.join(",")
 
     rows = []
-    addRow(rows, "Continuar viendo", latestPerSeries(listOf(got[0]), listOf(got[4])))
-    addRow(rows, "Siguiente", got[1])
+    addRow(rows, "Continuar viendo", withNextUp(latestPerSeries(listOf(got[0]), listOf(got[4])), listOf(got[1]), listOf(got[4])))
     addRow(rows, "Recomendado para ti", ef.getJellyfin(`Users/${efUid()}/Items`, p))
     addRow(rows, "Lo último en tu biblioteca", got[2])
     addRow(rows, "Mi lista", got[3])
@@ -157,6 +156,41 @@ function latestPerSeries(items as object, played as object) as object
         else
             out.push(it)
         end if
+    end for
+    return out
+end function
+
+' Una sola fila: lo que va a medias sale por donde se quedó; de las series con el capítulo ya acabado, el siguiente desde el inicio
+function withNextUp(items as object, nextItems as object, played as object) as object
+    newest = {}
+    for each p in played
+        sid = p.LookupCI("SeriesId")
+        ud = p.LookupCI("UserData")
+        if isValid(sid) and isValid(ud) and isValid(ud.LastPlayedDate) and not newest.DoesExist(sid) then newest[sid] = ud.LastPlayedDate
+    end for
+    have = {}
+    all = []
+    for each it in items
+        sid = it.LookupCI("SeriesId")
+        if isValid(sid) and sid <> "" then have[sid] = true
+        ud = it.LookupCI("UserData")
+        d = ""
+        if isValid(ud) and isValid(ud.LastPlayedDate) then d = ud.LastPlayedDate
+        all.push({ it: it, d: d })
+    end for
+    for each n in nextItems
+        sid = n.LookupCI("SeriesId")
+        if isValid(sid) and sid <> "" and not have.DoesExist(sid)
+            have[sid] = true
+            d = ""
+            if newest.DoesExist(sid) then d = newest[sid]
+            all.push({ it: n, d: d })
+        end if
+    end for
+    all.SortBy("d", "r")
+    out = []
+    for each x in all
+        out.push(x.it)
     end for
     return out
 end function

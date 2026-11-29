@@ -19,7 +19,9 @@ sub init()
     m.userLocation = []
 
     m.settingsMenu = m.top.findNode("settingsMenu")
-    efStyleList(m.settingsMenu, 28)
+    m.settingName = m.top.findNode("settingName")
+    m.settingName.font = ef.font(ef.FONT_BOLD, 38)
+    m.settingName.color = ef.INK
 
     testRectangle = m.top.findNode("testRectangle")
     testRectangle.blendColor = ef.CARD
@@ -32,7 +34,7 @@ sub init()
     efTitle.font = ef.font(ef.FONT_BOLD, 64)
     efTitle.color = ef.INK
     m.settingDesc.font = ef.font(ef.FONT_REGULAR, 28)
-    m.settingDesc.color = ef.INK
+    m.settingDesc.color = "0xB8BDC8FF"
 
     m.version = m.top.findNode("version")
     drawingStyles = {
@@ -158,6 +160,8 @@ sub onKeyGridSubmit()
         return
     end if
     set_user_setting(selectedSetting.settingName, m.integerSetting.text)
+    session.user.settings.Save(selectedSetting.settingName, m.integerSetting.text)
+    efRefreshValue()
     m.settingsMenu.setFocus(true)
 end sub
 
@@ -210,11 +214,15 @@ sub LoadMenu(configSection, appendPath = true as boolean)
         listItem.title = tr(item.title)
         listItem.Description = tr(item.description)
         listItem.id = item.id
+        listItem.shortDescriptionLine1 = efValueText(item)
+        if isValid(item.children) and not isValid(item.type) then listItem.shortDescriptionLine2 = "menu"
     end for
 
     if configSection.selectedIndex <> invalid and configSection.selectedIndex > -1
         m.settingsMenu.jumpToItem = configSection.selectedIndex
     end if
+
+    efMarkFocus()
 
     ' Set Path display
     if appendPath
@@ -226,9 +234,11 @@ sub LoadMenu(configSection, appendPath = true as boolean)
 end sub
 
 sub settingFocused()
+    efMarkFocus()
 
     selectedSetting = m.userLocation.peek().children[m.settingsMenu.itemFocused]
     m.settingDesc.text = tr(selectedSetting.Description)
+    m.settingName.text = tr(selectedSetting.Title)
     m.top.overhangTitle = tr(selectedSetting.Title)
 
     ' Hide Settings
@@ -392,6 +402,7 @@ sub boolSettingChanged()
         refreshMenu()
     end if
     efSyncLangPrefs(selectedSetting.settingName)
+    efRefreshValue()
 end sub
 
 sub radioSettingChanged()
@@ -400,6 +411,7 @@ sub radioSettingChanged()
     set_user_setting(selectedSetting.settingName, m.radioSetting.content.getChild(m.radioSetting.checkedItem).id)
     session.user.settings.Save(selectedSetting.settingName, m.radioSetting.content.getChild(m.radioSetting.checkedItem).id)
     efSyncLangPrefs(selectedSetting.settingName)
+    efRefreshValue()
 
     if isStringEqual(selectedSetting.settingName, "imageBackground")
         scene = m.top.getScene()
@@ -479,6 +491,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return true
     else if (key = "back" or key = "left") and isFormInFocus()
         m.settingsMenu.setFocus(true)
+        efMarkFocus()
         return true
     end if
 
@@ -538,4 +551,40 @@ sub efSyncLangPrefs(name as string)
     m.langTask.args = { prefs: prefs }
     m.langTask.control = "STOP"
     m.langTask.control = "RUN"
+end sub
+
+' Everflix: the current value shown on the right of each row
+function efValueText(item as object) as string
+    if not isValid(item.type) then return ""
+    v = m.global.session.user.settings[item.settingName]
+    if item.type = "bool"
+        if v = true then return "Sí"
+        return "No"
+    end if
+    if item.type = "radio" and isValid(item.options)
+        for each o in item.options
+            if isValid(v) and isStringEqual(o.id, v.ToStr()) then return tr(o.title)
+        end for
+        return ""
+    end if
+    if item.type = "integer" and isValid(v) then return v.ToStr()
+    return ""
+end function
+
+sub efRefreshValue()
+    i = m.settingsMenu.itemFocused
+    item = m.userLocation.peek().children[i]
+    node = m.settingsMenu.content.getChild(i)
+    if isValid(node) and isValid(item) then node.shortDescriptionLine1 = efValueText(item)
+end sub
+
+' Everflix: white pill on the focused row (dimmer while the options on the right have focus)
+sub efMarkFocus()
+    content = m.settingsMenu.content
+    if not isValid(content) then return
+    for i = 0 to content.getChildCount() - 1
+        n = content.getChild(i)
+        if not n.hasField("efFocus") then n.addFields({ efFocus: false })
+        n.efFocus = (i = m.settingsMenu.itemFocused)
+    end for
 end sub

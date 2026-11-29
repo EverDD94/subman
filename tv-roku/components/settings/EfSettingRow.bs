@@ -1,0 +1,35 @@
+import "pkg:/components/everflix/EfCommon.bs"
+
+sub init()
+    m.bg = m.top.findNode("bg")
+    m.title = m.top.findNode("title")
+    m.value = m.top.findNode("value")
+    m.chev = m.top.findNode("chev")
+    m.title.font = ef.font(ef.FONT_SEMI, 30)
+    m.value.font = ef.font(ef.FONT_SEMI, 27)
+end sub
+
+sub paint()
+    c = m.top.itemContent
+    if not isValid(c) then return
+    if not c.hasField("efFocus") then c.addFields({ efFocus: false })
+    if not isValid(m.watched) or not m.watched.isSameNode(c)
+        c.observeField("efFocus", "paint")
+        m.watched = c
+    end if
+    m.title.text = c.title
+    m.value.text = c.shortDescriptionLine1
+    m.chev.visible = c.shortDescriptionLine2 = "menu"
+    on = c.efFocus = true
+    if on
+        m.bg.blendColor = "0xFFFFFFFF"
+        m.title.color = "0x000000FF"
+        m.value.color = "0x2B3A66FF"
+        m.chev.blendColor = "0x000000FF"
+    else
+        m.bg.blendColor = "0xFFFFFF0D"
+        m.title.color = ef.INK
+        m.value.color = ef.SOFT_BLUE
+        m.chev.blendColor = "0x9AA0ADFF"
+    end if
+end sub

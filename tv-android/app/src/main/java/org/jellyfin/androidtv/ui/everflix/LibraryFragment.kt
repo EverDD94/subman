@@ -160,7 +160,8 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 			if (items.isEmpty()) items = all.toList()
 			if (page.items.isEmpty() || all.size >= page.totalRecordCount) break
 		}
-		items = all.toList()
+		// Clasificaciones: orden al azar, mezclado una vez al entrar
+		items = if (mood != null) all.shuffled() else all.toList()
 		if (items.isNotEmpty()) runCatching { firstCard.requestFocus() }
 	}
 
@@ -173,7 +174,7 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 			else -> items
 		}
 	}
-	val rows = remember(shown) { genreRows(shown) }
+	val rows = remember(shown) { genreRows(shown, if (mood != null) "Mezcla" else "Recién añadidas") }
 
 	Box(Modifier.fillMaxSize().background(Color(0xFF0B0D12))) {
 		current?.let { PreviewBackdrop(api, it) }
@@ -253,7 +254,7 @@ private val GENRE_ROWS = listOf(
 )
 
 /** "Recién añadidas" first, then one row per main genre (largest first), and whatever doesn't fit at the end. */
-internal fun genreRows(items: List<BaseItemDto>): List<Pair<String, List<BaseItemDto>>> {
+internal fun genreRows(items: List<BaseItemDto>, first: String = "Recién añadidas"): List<Pair<String, List<BaseItemDto>>> {
 	if (items.isEmpty()) return emptyList()
 	val byGenre = items.groupBy { item ->
 		val genres = item.genres.orEmpty().map { it.lowercase().trim() }
@@ -261,7 +262,7 @@ internal fun genreRows(items: List<BaseItemDto>): List<Pair<String, List<BaseIte
 		genres.firstNotNullOfOrNull { g -> GENRE_ROWS.firstOrNull { g in it.second }?.first } ?: "Más títulos"
 	}
 	val genreRows = GENRE_ROWS.mapNotNull { (name, _) -> byGenre[name]?.let { name to it } }.sortedByDescending { it.second.size }
-	return listOf("Recién añadidas" to items.take(30)) + genreRows + listOfNotNull(byGenre["Más títulos"]?.let { "Más títulos" to it })
+	return listOf(first to items.take(30)) + genreRows + listOfNotNull(byGenre["Más títulos"]?.let { "Más títulos" to it })
 }
 
 /** Full-width image of the focused title, slowly cycling through its backdrops like a silent preview. */

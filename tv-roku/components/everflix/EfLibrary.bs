@@ -151,6 +151,8 @@ sub onPage()
     done = r.items.count() = 0 or m.loaded >= m.total
     m.empty.visible = m.loaded = 0
     m.empty.text = "No hay nada aquí todavía."
+    ' Clasificaciones: orden al azar, mezclado una vez al tenerlo todo (no cambia mientras navegas)
+    if done and isValid(m.genres) then shuffle(m.items)
     if first or done then buildRows(done)
     if first
         if m.loaded > 0 and not m.rail.hasFocus() then m.row.setFocus(true)
@@ -191,6 +193,7 @@ sub buildRows(complete as boolean)
     content = CreateObject("roSGNode", "ContentNode")
     recent = content.createChild("ContentNode")
     recent.title = UCase(`${m.title} · Recién añadidas`)
+    if isValid(m.genres) then recent.title = UCase(m.title)
     for i = 0 to list.count() - 1
         if i >= 30 and complete then exit for
         recent.appendChild(ef.itemNode(list[i]))
@@ -279,6 +282,15 @@ sub leaveKindMenu()
     m.inKindMenu = false
     paintKindMenu()
     m.row.setFocus(true)
+end sub
+
+sub shuffle(list as object)
+    for i = list.count() - 1 to 1 step -1
+        j = Rnd(i + 1) - 1
+        t = list[i]
+        list[i] = list[j]
+        list[j] = t
+    end for
 end sub
 
 function sortBySize(rows as object) as object

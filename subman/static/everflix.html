@@ -772,13 +772,18 @@ async function pageLibrary(kind, id, ) {
   const [recent, all] = await Promise.all([jf(`/Users/${U()}/Items`, {...base, SortBy: "DateCreated", SortOrder: "Descending", Limit: 24}),
                                            jf(`/Users/${U()}/Items`, {...base, SortBy: "SortName"})]);
   const items = all.Items || [];
+  // Clasificaciones: orden al azar (mezclado al entrar), también en las filas de género
+  if (kind === "clas") {
+    for (let i = items.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [items[i], items[j]] = [items[j], items[i]]; }
+    recent.Items = items.slice(0, 24);
+  }
   if (!items.length) { main.innerHTML = `${kindNav}<div class="page"><h1>${esc(title)}</h1><p class="empty">Aún no hay nada aquí.</p></div>`; return; }
   const byGenre = {};
   items.forEach(it => { const g = (it.Genres || [])[0] || "Otros"; (byGenre[g] = byGenre[g] || []).push(it); });
   const rows = Object.entries(byGenre).sort((a, b) => (a[0] === "Otros") - (b[0] === "Otros") || b[1].length - a[1].length);
   const big = items.length > 12 && rows.length > 1;
   main.innerHTML = `${kindNav}<section class="hero" id="hero"></section><div class="rows" id="rows">
-    ${rowHtml(`${title} · Recién añadidas`, recent.Items || [])}
+    ${rowHtml(kind === "clas" ? title : `${title} · Recién añadidas`, recent.Items || [])}
     ${big ? rows.map(([g, its]) => rowHtml(g, its, "wide", its.length)).join("") : `<section class="row"><h2>${esc(title)} <small>${items.length}</small></h2></section><div class="grid">${items.map(it => card(it, "poster")).join("")}</div>`}
   </div>`;
   const onFocus = it => paintHero($("#hero"), it);

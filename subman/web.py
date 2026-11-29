@@ -2823,8 +2823,12 @@ class App:
             return {"ok": False, "error": "sólo para el administrador"}
         cfg = self.cfg()
         keep = ("id", "kind", "tmdb", "title", "year", "season", "state", "poster", "backdrop", "created")
-        rows = [{k: r.get(k) for k in keep} for r in downloads.Downloads(self.library(cfg), cfg).rows()
-                if r.get("state") != "cancelado"][:40]
+        # Lo que se está moviendo va arriba, ordenado por el último cambio: algo que pediste hace días y vuelves
+        # a mandar a descargar (p. ej. «12 12 12», que no estaba en Phono) conserva su fecha vieja y, ordenado
+        # por fecha de creación, quedaba por debajo de las 40 primeras y no salía en la tele.
+        all_rows = [r for r in downloads.Downloads(self.library(cfg), cfg).rows() if r.get("state") != "cancelado"]
+        all_rows.sort(key=lambda r: (r.get("state") == "listo", -(r.get("updated") or r.get("created") or 0)))
+        rows = [{k: r.get(k) for k in keep} for r in all_rows][:60]
         reqs = self._dsc(lambda d: {"items": friends.Friends(d).all()})
         return {"ok": True, "downloads": rows, "requests": reqs.get("items", [])}
 

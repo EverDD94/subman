@@ -35,13 +35,14 @@ async function push() {
   return res;
 }
 
-let timer = null;
+// Chrome duerme este script a los 30 s, así que un setTimeout de 1 minuto nunca llegaba a mandar nada:
+// se usan alarmas, que sí lo despiertan.
 chrome.cookies.onChanged.addListener(({cookie}) => {
   if (!cookie.domain.includes("youtube.com")) return;
-  clearTimeout(timer);
-  timer = setTimeout(push, 60 * 1000);  // juntar los cambios de un minuto
+  chrome.alarms.create("soon", {delayInMinutes: 0.5});  // juntar los cambios de medio minuto
 });
-chrome.runtime.onInstalled.addListener(() => chrome.alarms.create("push", {periodInMinutes: 360}));
-chrome.runtime.onStartup.addListener(() => { chrome.alarms.create("push", {periodInMinutes: 360}); push(); });
-chrome.alarms.onAlarm.addListener(a => { if (a.name === "push") push(); });
+const every = () => chrome.alarms.create("push", {periodInMinutes: 30});
+chrome.runtime.onInstalled.addListener(() => { every(); push(); });
+chrome.runtime.onStartup.addListener(() => { every(); push(); });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === "push" || a.name === "soon") push(); });
 chrome.runtime.onMessage.addListener((msg, _s, reply) => { if (msg === "push") { push().then(reply); return true; } });

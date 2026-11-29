@@ -39,6 +39,11 @@ class HomeFragmentHelper(
 			enableTotalRecordCount = false,
 			mediaTypes = includeMediaTypes,
 			excludeItemTypes = setOf(BaseItemKind.AUDIO_BOOK),
+			includeItemTypes = when (HomeKind.value.value) {
+				"tv" -> setOf(BaseItemKind.EPISODE)
+				"movie" -> setOf(BaseItemKind.MOVIE)
+				else -> null
+			},
 		)
 
 		return HomeFragmentBrowseRowDefRow(BrowseRowDef(title, query, 0, false, true, arrayOf(ChangeTriggerType.TvPlayback, ChangeTriggerType.MoviePlayback)))
@@ -90,7 +95,7 @@ class HomeFragmentHelper(
 	): HomeFragmentRow {
 		val query = GetItemsRequest(
 			recursive = true,
-			includeItemTypes = setOf(BaseItemKind.SERIES, BaseItemKind.MOVIE),
+			includeItemTypes = HomeKind.itemTypes(),
 			isPlayed = if (unwatchedOnly) false else null,
 			isFavorite = if (favoritesOnly) true else null,
 			startIndex = startIndex,

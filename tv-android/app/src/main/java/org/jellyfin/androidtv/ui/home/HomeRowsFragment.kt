@@ -122,7 +122,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			// Everflix home: what you're watching, picks from your library by what you watch most,
 			// what just arrived, and then what's out there that you may not have yet
 			rows.add(helper.loadResumeVideo())
-			rows.add(helper.loadNextUp())
+			if (HomeKind.value.value != "movie") rows.add(helper.loadNextUp())
 			// Remembered from last time so the home screen never waits for it; refreshed in the background
 			val topGenres = lastGenres ?: kotlinx.coroutines.withTimeoutOrNull(1500) { runCatching { helper.favouriteGenres(api) }.getOrNull() }.orEmpty()
 			if (lastGenres != null) launch { runCatching { helper.favouriteGenres(api) }.onSuccess { lastGenres = it } }
@@ -164,6 +164,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			val videotecario = Videotecario(api.baseUrl, api.accessToken)
 			// The first time Videotecario may still be preparing these rows: try again once
 			val discoverRows = videotecario.home().ifEmpty { delay(5.seconds); videotecario.home() }
+				.map { it.copy(titles = it.titles.filter { t -> HomeKind.keeps(t.kind) }) }.filter { it.titles.isNotEmpty() }
 			withContext(Dispatchers.Main) {
 				val cardPresenter = CardPresenter()
 				for (row in discoverRows) HomeFragmentDiscoverRow(row, admin).addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)

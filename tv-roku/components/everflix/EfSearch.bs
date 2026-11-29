@@ -215,6 +215,15 @@ sub onResults()
         end for
         m.rowKinds.push("suggestions")
     end if
+    cs = r.LookupCI("closeSuggestions")
+    if isValid(cs) and cs.count() > 0
+        row = content.createChild("ContentNode")
+        row.title = "¿QUIZÁS QUIERES DECIR…? · " + (ef.isAdmin() ? "DESCÁRGALO" : "PÍDELO")
+        for each s in cs
+            row.appendChild(ef.itemNode(suggestionItem(s)))
+        end for
+        m.rowKinds.push("closeSuggestions")
+    end if
     m.results.content = content
     m.results.visible = content.getChildCount() > 0
     m.hint.visible = not m.results.visible
@@ -241,6 +250,7 @@ sub onResult()
         ef.go({ target: "details", id: m.found.people[f[1]].Id })
     else
         s = m.found.suggestions[f[1]]
+        if kind = "closeSuggestions" then s = m.found.closeSuggestions[f[1]]
         if s.LookupCI("asked") <> invalid
             showToast((ef.isAdmin() ? "Ya está en Descargas: " : "Ya lo pediste: ") + s.title)
             return

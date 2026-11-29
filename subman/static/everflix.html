@@ -817,17 +817,28 @@ async function pageSearch(main) {
     sessionStorage.setItem("efq", q);
     if (q.length < 2) { $("#res").innerHTML = ""; return; }
     $("#res").innerHTML = `<div class="loading" style="padding-top:20px"><div class="spin"></div>Buscando…</div>`;
-    const [items, people, more] = await Promise.all([
+    const [items, people, more, near] = await Promise.all([
       jf(`/Users/${U()}/Items`, {SearchTerm: q, Recursive: true, IncludeItemTypes: "Movie,Series,Episode", Limit: 40, Fields: FIELDS, ImageTypeLimit: 1}).catch(() => null),
       jf("/Persons", {SearchTerm: q, UserId: U(), Limit: 15}).catch(() => null),
-      vt("/api/pedir/browse?q=" + encodeURIComponent(q))]);
+      vt("/api/pedir/browse?q=" + encodeURIComponent(q)),
+      vt("/api/pedir/close?q=" + encodeURIComponent(q))]).then(async ([items, people, more, near]) => {
+        // «¿Quizás quieres decir…?»: títulos de la biblioteca parecidos a lo escrito (con errores)
+        const have = new Set(((items && items.Items) || []).map(i => i.Id));
+        const ids = ((near && near.ok && near.ids) || []).filter(id => !have.has(id));
+        const close = ids.length ? await jf(`/Users/${U()}/Items`, {Ids: ids.join(","), Fields: FIELDS, ImageTypeLimit: 1}).catch(() => null) : null;
+        const order = new Map(ids.map((id, i) => [id, i]));
+        return [items, people, more, ((close && close.Items) || []).sort((a, b) => order.get(a.Id) - order.get(b.Id))];
+      });
     if (my !== seq) return;
     store.clear();
     const lib = (items && items.Items) || [], ppl = (people && people.Items) || [];
-    const out = ((more.ok && more.items) || []).filter(s => !s.have).map(suggestionItem);
+    const sugg = ((more.ok && more.items) || []).filter(s => !s.have);
+    const out = sugg.filter(s => !s.close).map(suggestionItem), outClose = sugg.filter(s => s.close).map(suggestionItem);
     const html = (lib.length ? `<section class="row"><h2>En tu biblioteca <small>${lib.length}</small></h2></section><div class="grid">${lib.map(it => card(it, "poster")).join("")}</div>` : "")
+      + rowHtml("¿Quizás quieres decir…?", near, "poster")
       + rowHtml("Personas", ppl, "person")
-      + rowHtml(ADMIN ? "Para descargar" : "Para pedir", out, "poster");
+      + rowHtml(ADMIN ? "Para descargar" : "Para pedir", out, "poster")
+      + rowHtml("¿Quizás quieres decir…? · " + (ADMIN ? "para descargar" : "para pedir"), outClose, "poster");
     $("#res").innerHTML = html || `<p class="empty">Nada con «${esc(q)}».</p>`;
     wireCards($("#res"));
     $("#res").querySelectorAll(".grid .card").forEach(c => { const it = store.get(c.dataset.k); c.onclick = () => openItem(it); });

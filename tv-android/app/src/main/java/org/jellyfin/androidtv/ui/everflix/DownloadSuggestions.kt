@@ -67,7 +67,7 @@ fun DownloadSuggestions(query: String, modifier: Modifier = Modifier) {
 			return@LaunchedEffect
 		}
 		delay(600)
-		val found = client.search(query).filter { !it.have }.take(12)
+		val found = client.search(query).filter { !it.have }.sortedBy { it.close }.take(12)
 		titles = found
 		asked = asked + found.filter { it.asked }.map { it.tmdb }
 	}
@@ -76,7 +76,7 @@ fun DownloadSuggestions(query: String, modifier: Modifier = Modifier) {
 
 	Column(modifier.fillMaxWidth()) {
 		Text(
-			text = if (admin) "NO LO TIENES · DESCÁRGALO" else "NO LO TIENES · PÍDELO",
+			text = (if (titles.all { it.close }) "¿QUIZÁS QUIERES DECIR…? · " else "NO LO TIENES · ") + (if (admin) "DESCÁRGALO" else "PÍDELO"),
 			color = Color.White.copy(alpha = 0.8f),
 			fontSize = 13.sp,
 			fontWeight = FontWeight.W800,

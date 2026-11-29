@@ -28,6 +28,8 @@ data class DiscoverTitle(
 	val overview: String,
 	val have: Boolean,
 	val asked: Boolean,
+	/** Not what was typed but close to it: "Did you mean…?" */
+	val close: Boolean = false,
 )
 
 /** A YouTube video as Videotecario returns it (found with yt-dlp, no ads). */
@@ -95,6 +97,15 @@ class Videotecario(jellyfinUrl: String?, private val token: String?) {
 		}.onFailure { Timber.w(it, "Videotecario search failed") }.getOrDefault(emptyList())
 	}
 
+	/** Library titles that look like what was typed, with typos ("Did you mean…?"): Jellyfin ids, best first. */
+	suspend fun close(query: String): List<String> = withContext(Dispatchers.IO) {
+		val base = base ?: return@withContext emptyList()
+		runCatching {
+			val body = request(URL("$base/api/pedir/close?q=" + URLEncoder.encode(query, "UTF-8")), null) ?: return@runCatching emptyList()
+			Json.parseToJsonElement(body).jsonObject["ids"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
+		}.onFailure { Timber.w(it, "Videotecario close failed") }.getOrDefault(emptyList())
+	}
+
 	/** Rows for the home screen from outside the library: this month's releases and what's new on each big platform. */
 	suspend fun home(): List<DiscoverRow> = withContext(Dispatchers.IO) {
 		val base = base ?: return@withContext emptyList()
@@ -118,6 +129,7 @@ class Videotecario(jellyfinUrl: String?, private val token: String?) {
 				overview = o["overview"]?.jsonPrimitive?.contentOrNull.orEmpty(),
 				have = o["have"]?.jsonPrimitive?.booleanOrNull ?: false,
 				asked = o["asked"]?.let { it !is kotlinx.serialization.json.JsonNull } ?: false,
+				close = o["close"]?.jsonPrimitive?.booleanOrNull ?: false,
 			)
 		}
 

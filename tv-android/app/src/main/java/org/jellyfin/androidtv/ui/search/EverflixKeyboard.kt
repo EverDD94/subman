@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,9 +39,22 @@ private val Rows = listOf("abcdef", "ghijkl", "mnñopq", "rstuvw", "xyz123", "45
  */
 @Composable
 fun EverflixKeyboard(query: String, onQueryChange: (String) -> Unit) {
+	// The arrows move the cursor inside the text, to fix one letter without erasing the rest
+	var cursor by remember { mutableIntStateOf(query.length) }
+	var mine by remember { mutableStateOf(query) }
+	if (query != mine) { // changed from outside (voice search): cursor to the end
+		mine = query
+		cursor = query.length
+	}
+	fun set(text: String, at: Int) {
+		mine = text
+		cursor = at
+		onQueryChange(text)
+	}
+	fun type(text: String) = set(query.substring(0, cursor) + text + query.substring(cursor), cursor + text.length)
 	Column(Modifier.width(276.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
 		Text(
-			text = query.ifEmpty { "Escribe para buscar" },
+			text = if (query.isEmpty()) "Escribe para buscar" else query.substring(0, cursor) + "|" + query.substring(cursor),
 			color = if (query.isEmpty()) Ink.copy(alpha = 0.45f) else Ink,
 			fontSize = 22.sp,
 			fontWeight = FontWeight.W800,
@@ -47,15 +63,21 @@ fun EverflixKeyboard(query: String, onQueryChange: (String) -> Unit) {
 		)
 		Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF3D63E0)))
 		Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 10.dp)) {
-			Key("espacio", 136.dp) { onQueryChange("$query ") }
-			Key("⌫ borrar", 136.dp) { onQueryChange(query.dropLast(1)) }
+			Key("<", 42.dp) { if (cursor > 0) cursor-- }
+			Key(">", 42.dp) { if (cursor < query.length) cursor++ }
+			Key("espacio", 88.dp) { type(" ") }
+			Key("⌫ borrar", 92.dp) {
+				if (cursor > 0) set(query.removeRange(cursor - 1, cursor), cursor - 1)
+			}
 		}
 		Rows.forEach { row ->
 			Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-				row.forEach { c -> Key(c.toString(), 42.dp) { onQueryChange(query + c) } }
+				row.forEach { c -> Key(c.toString(), 42.dp) { type(c.toString()) } }
 			}
 		}
-		Key("borrar todo", 276.dp) { onQueryChange("") }
+		Key("borrar todo", 276.dp) {
+			set("", 0)
+		}
 	}
 }
 

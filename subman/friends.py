@@ -22,6 +22,7 @@ from pathlib import Path
 
 import requests
 
+from . import fuzzy
 from . import discover
 from .library import Library
 
@@ -329,12 +330,51 @@ class Friends:
             res = d.api._get("/search/multi", query=query, include_adult="false")
             cards = [discover.card(x["media_type"], x, d.genres()) for x in res.get("results", [])
                      if x.get("media_type") in discover.KINDS and x.get("id")]
+            if len(cards) < 3:  # quizá mal escrito: «¿Quizás quieres decir…?» con búsquedas parecidas
+                seen = {c["kind"] + str(c["tmdb"]) for c in cards}
+                close = []
+                for v in fuzzy.variants(query):
+                    res = d.api._get("/search/multi", query=v, include_adult="false")
+                    for x in res.get("results", []):
+                        if x.get("media_type") not in discover.KINDS or not x.get("id"):
+                            continue
+                        c = discover.card(x["media_type"], x, d.genres())
+                        k = c["kind"] + str(c["tmdb"])
+                        sc = fuzzy.best(query, [c.get("title"), c.get("original")])
+                        if k not in seen and sc > 0:
+                            seen.add(k)
+                            close.append((sc, {**c, "close": True}))
+                    if len(close) >= 6:
+                        break
+                cards += [c for _, c in sorted(close, key=lambda t: -t[0])[:8]]
         else:
             cards = d.news(page) if section == "novedades" else d.classics(page)
         idx, asked = d.owned_index(), self.asked(user)
         out = []
         for c in cards:
             out.append({k: c.get(k) for k in ("kind", "tmdb", "title", "original", "year", "poster", "backdrop",
-                                              "overview", "genres", "vote")}
+                                              "overview", "genres", "vote", "close")}
                        | {"have": d.in_library(c, idx), "asked": asked.get(f"{c['kind']}{c['tmdb']}")})
         return out
+
+
+# --- «¿Quizás quieres decir…?» en la biblioteca -----------------------------------------------
+_LIB_NAMES: dict[str, tuple[float, list]] = {}
+
+
+def close_in_library(cfg: dict, query: str, limit: int = 12) -> list[str]:
+    """Ids de Jellyfin de películas y series cuyo título se parece a lo escrito (con errores)."""
+    jf = cfg.get("jellyfin", {})
+    if not jf.get("url") or len(fuzzy.norm(query)) < 2:
+        return []
+    hit = _LIB_NAMES.get(jf["url"])
+    if not hit or hit[0] < time.time():
+        from . import jellyfin
+        items = jellyfin._items(jf["url"].rstrip("/"), jf["api_key"], {
+            "Recursive": "true", "IncludeItemTypes": "Movie,Series,BoxSet", "Fields": "OriginalTitle",
+            "EnableImages": "false", "EnableUserData": "false"})
+        names = [(it["Id"], [fuzzy.norm(it.get("Name")), fuzzy.norm(it.get("OriginalTitle"))]) for it in items if it.get("Id")]
+        hit = _LIB_NAMES[jf["url"]] = (time.time() + 300, names)
+    q = fuzzy.norm(query)
+    scored = [(max(fuzzy.score(q, n) for n in ns), i) for i, ns in hit[1]]
+    return [i for sc, i in sorted((t for t in scored if t[0] > 0), key=lambda t: -t[0])[:limit]]

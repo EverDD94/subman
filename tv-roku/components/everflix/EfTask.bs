@@ -292,7 +292,7 @@ function loadDetails(id as string) as object
 end function
 
 function search(query as string) as object
-    r = { query: query, items: [], close: [], people: [], suggestions: [] }
+    r = { query: query, items: [], close: [], people: [], suggestions: [], closeSuggestions: [] }
     if Len(query) < 2 then return r
     p = { SearchTerm: query, Recursive: true, IncludeItemTypes: "Movie,Series,BoxSet", Limit: 40, Fields: ef.fields(), ImageTypeLimit: 1 }
     r.items = decorateAll(listOf(ef.getJellyfin(`Users/${efUid()}/Items`, p)))
@@ -301,7 +301,13 @@ function search(query as string) as object
     vt = videotecario("/api/pedir/browse?q=" + CreateObject("roUrlTransfer").Escape(query), invalid)
     if isValid(vt.data) and isValid(vt.data.items)
         for each title in vt.data.items
-            if not title.LookupCI("have") then r.suggestions.push(title)
+            if title.LookupCI("have") = true
+                ' already in the library
+            else if title.LookupCI("close") = true
+                r.closeSuggestions.push(title)
+            else
+                r.suggestions.push(title)
+            end if
         end for
     end if
     return r
@@ -320,12 +326,6 @@ function fuzzyItems(query as string, found as object) as object
         end for
     end if
     q = fzNorm(query)
-    print "FZDBG lib=" m.libNames.count() " q=" q
-    for each it in m.libNames
-        for each n in it.names
-            if Instr(1, n, "child") > 0 or Instr(1, n, "hombre") > 0 or Instr(1, n, "men") = 1 then print "FZDBG name=" n " score=" fzScore(q, n)
-        end for
-    end for
     if Len(q) < 2 then return []
     have = {}
     for each it in found

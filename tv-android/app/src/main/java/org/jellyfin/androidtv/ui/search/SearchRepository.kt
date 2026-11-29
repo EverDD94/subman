@@ -17,6 +17,9 @@ interface SearchRepository {
 		searchTerm: String,
 		itemTypes: Collection<BaseItemKind>,
 	): Result<List<BaseItemDto>>
+
+	/** Everflix: library titles close to what was typed, for "Did you mean…?". */
+	suspend fun close(searchTerm: String): List<BaseItemDto>
 }
 
 class SearchRepositoryImpl(
@@ -24,6 +27,21 @@ class SearchRepositoryImpl(
 ) : SearchRepository {
 	companion object {
 		private const val QUERY_LIMIT = 25
+	}
+
+	override suspend fun close(searchTerm: String): List<BaseItemDto> = try {
+		val ids = org.jellyfin.androidtv.ui.everflix.Videotecario(apiClient.baseUrl, apiClient.accessToken).close(searchTerm)
+			.mapNotNull { runCatching { java.util.UUID.fromString(it.replaceFirst(Regex("(\w{8})(\w{4})(\w{4})(\w{4})(\w{12})"), "$1-$2-$3-$4-$5")) }.getOrNull() }
+		if (ids.isEmpty()) emptyList() else {
+			val items = withContext(Dispatchers.IO) {
+				apiClient.itemsApi.getItems(GetItemsRequest(ids = ids, fields = ItemRepository.itemFields, imageTypeLimit = 1)).content.items
+			}
+			val order = ids.withIndex().associate { it.value to it.index }
+			items.sortedBy { order[it.id] ?: Int.MAX_VALUE }
+		}
+	} catch (e: Exception) {
+		Timber.w(e, "Failed to find close titles")
+		emptyList()
 	}
 
 	override suspend fun search(

@@ -122,7 +122,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			// Everflix home: what you're watching, picks from your library by what you watch most,
 			// what just arrived, and then what's out there that you may not have yet
 			rows.add(helper.loadResumeVideo())
-			if (HomeKind.value.value != "movie") rows.add(helper.loadNextUp())
+			// "Siguiente" now lives inside "Continuar viendo" (one entry per series)
 			// Remembered from last time so the home screen never waits for it; refreshed in the background
 			val topGenres = lastGenres ?: kotlinx.coroutines.withTimeoutOrNull(1500) { runCatching { helper.favouriteGenres(api) }.getOrNull() }.orEmpty()
 			if (lastGenres != null) launch { runCatching { helper.favouriteGenres(api) }.onSuccess { lastGenres = it } }

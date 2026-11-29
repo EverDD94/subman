@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.ui.itemhandling
 
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.SortOrder
 import java.util.UUID
 import org.jellyfin.androidtv.preference.UserPreferences
@@ -111,7 +112,26 @@ fun ItemRowAdapter.retrieveResumeItems(api: ApiClient, query: GetResumeItemsRequ
 			// Everflix: one episode per series (the most recent one), unless turned off in Ajustes
 			val latestOnly = KoinJavaComponent.get<UserPreferences>(UserPreferences::class.java)[UserPreferences.resumeLatestPerSeries]
 			val seen = mutableSetOf<UUID>()
-			val items = if (!latestOnly) finished else finished.filter { it.seriesId == null || seen.add(it.seriesId!!) }
+			val kept = if (!latestOnly) finished else finished.filter { it.seriesId == null || seen.add(it.seriesId!!) }
+			// Everflix: one row only. Half-watched stays where you left it; series whose episode you finished show the next one from the start
+			val wantsEpisodes = query.mediaTypes?.contains(MediaType.VIDEO) != false &&
+				(query.includeItemTypes == null || BaseItemKind.EPISODE in query.includeItemTypes!!)
+			val nextUp = if (!wantsEpisodes) emptyList() else withContext(Dispatchers.IO) {
+				runCatching {
+					api.tvShowsApi.getNextUp(GetNextUpRequest(
+						limit = 30,
+						fields = query.fields,
+						imageTypeLimit = 1,
+						enableResumable = false,
+						enableRewatching = false,
+					)).content.items
+				}.getOrDefault(emptyList())
+			}
+			val have = kept.mapNotNull { it.seriesId }.toMutableSet()
+			val items = (kept.map { it to it.userData?.lastPlayedDate } +
+				nextUp.filter { n -> n.seriesId != null && have.add(n.seriesId!!) }.map { it to newest[it.seriesId] })
+				.sortedByDescending { it.second ?: java.time.LocalDateTime.MIN }
+				.map { it.first }
 
 			setItems(
 				items = items,

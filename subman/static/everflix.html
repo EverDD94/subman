@@ -652,7 +652,7 @@ async function homeRows() {
   const forYou = {Recursive: true, IncludeItemTypes: "Series,Movie", SortOrder: "Descending", Limit: 30, ...common};
   const [resume, next, latest, mine, played] = await Promise.all([
     jf(`/Users/${U()}/Items/Resume`, {MediaTypes: "Video", Limit: 30, ...common}).catch(() => null),
-    jf("/Shows/NextUp", {UserId: U(), Limit: 30, EnableResumable: true, EnableRewatching: false, ...common}).catch(() => null),
+    jf("/Shows/NextUp", {UserId: U(), Limit: 30, EnableResumable: false, EnableRewatching: false, ...common}).catch(() => null),
     jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated"}).catch(() => null),
     jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated", IsFavorite: true}).catch(() => null),
     jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: "Movie,Episode", IsPlayed: true, SortBy: "DatePlayed", SortOrder: "Descending", Limit: 80, Fields: "Genres", EnableTotalRecordCount: false}).catch(() => null)]);
@@ -664,7 +664,7 @@ async function homeRows() {
   if (skip.length) p.ExcludeItemIds = skip.join(",");
   const rec = await jf(`/Users/${U()}/Items`, p).catch(() => null);
   const L = x => (x && x.Items) || [];
-  return [["Continuar viendo", latestPerSeries(L(resume), (played || {}).Items || [])], ["Siguiente", L(next)], ["Recomendado para ti", L(rec)],
+  return [["Continuar viendo", withNextUp(latestPerSeries(L(resume), (played || {}).Items || []), L(next), (played || {}).Items || [])], ["Recomendado para ti", L(rec)],
           ["Lo último en tu biblioteca", L(latest)], ["Mi lista", L(mine)]].filter(r => r[1].length);
 }
 // Continuar viendo: de cada serie solo el capítulo a medias más reciente (Perfil → ajuste; activado por defecto)
@@ -678,6 +678,14 @@ function latestPerSeries(items, played) {
   if (!resumeLatest()) return items;
   const seen = new Set();
   return items.filter(it => !it.SeriesId || (!seen.has(it.SeriesId) && seen.add(it.SeriesId)));
+}
+// Una sola fila: lo que va a medias sale por donde se quedó; de las series con el capítulo ya acabado, el siguiente desde el inicio
+function withNextUp(items, next, played) {
+  const newest = {}, have = new Set(items.map(it => it.SeriesId).filter(Boolean));
+  played.forEach(p => { const d = (p.UserData || {}).LastPlayedDate; if (p.SeriesId && d && !newest[p.SeriesId]) newest[p.SeriesId] = d; });
+  const all = [...items.map(it => [it, (it.UserData || {}).LastPlayedDate || ""]),
+    ...next.filter(n => n.SeriesId && !have.has(n.SeriesId) && have.add(n.SeriesId)).map(n => [n, newest[n.SeriesId] || ""])];
+  return all.sort((x, y) => x[1] < y[1] ? 1 : x[1] > y[1] ? -1 : 0).map(x => x[0]);
 }
 async function favouriteGenres(played) {
   const counts = {}, perSeries = {};

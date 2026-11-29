@@ -1011,13 +1011,41 @@ class Discover:
         idx = self.owned_index()
         keep = ("kind", "tmdb", "title", "year", "poster", "backdrop", "overview", "genres", "vote")
         out = []
+        recs = self._download_picks()
+        if recs:  # lo primero de «Añadir contenido»: lo que te recomendamos descargar, distinto en cada carga
+            out.append({"id": "descargar", "title": "Recomendado para descargar", "section": "Añadir contenido",
+                        "items": [{k: c.get(k) for k in keep} | {"have": False} for c in recs]})
         for r in rows:
             # lo que ya está en la biblioteca no se vuelve a ofrecer, salvo una serie con temporada nueva
             items = [{k: c.get(k) for k in keep} | {"have": False} for c in r["items"]
                      if not self.in_library(c, idx) or self._new_season(c)]
             if items:
                 out.append({"id": r["id"], "title": r["title"], "items": items})
+        if out and "section" not in out[0]:
+            out[0]["section"] = "Añadir contenido"
         return out
+
+    _picks_cache: dict = {}
+
+    def _download_picks(self, n: int = 60) -> list[dict]:
+        """«Recomendado para descargar»: una lista larga de lo que va con lo que ves (clásicas y nuevas) que aún no
+        está en la biblioteca. La lista grande se calcula cada hora; cada carga saca otras al azar y en otro orden."""
+        import time
+        hit = Discover._picks_cache.get(self.language)
+        if not hit or time.time() - hit[0] > 3600:
+            try:
+                pool = [c for c in self.for_you(limit=250) if c.get("poster")]
+            except Exception as e:
+                log.warning("recomendado para descargar: %s", e)
+                pool = hit[1] if hit else []
+            hit = Discover._picks_cache[self.language] = (time.time(), pool)
+        idx = self.owned_index()
+        pool = [c for c in hit[1] if not self.in_library(c, idx)]  # lo que bajaste en la última hora, fuera
+        # las mejores tienen más papeletas, pero siempre entra de todo
+        pool.sort(key=lambda c: -((c.get("score") or 0) * random.uniform(0.5, 1.5)))
+        picks = pool[:n]
+        random.shuffle(picks)
+        return picks
 
     _seasons_cache: dict = {}
 

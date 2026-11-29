@@ -98,6 +98,8 @@ main{margin-left:var(--rail);min-height:100vh;position:relative}
 .kindnav a.on{color:#fff;border-bottom-color:var(--accent)}
 .row{margin-top:26px}
 .row h2{font:800 20px var(--font);margin:0 56px 12px;display:flex;align-items:baseline;gap:10px}
+.addsec{display:flex;align-items:center;gap:16px;margin:34px 56px 22px;color:var(--muted);font:800 13px var(--font);letter-spacing:.18em;text-transform:uppercase}
+.addsec::before,.addsec::after{content:"";flex:1;height:2px;background:linear-gradient(90deg,transparent,currentColor 30%,currentColor 70%,transparent);opacity:.45}
 .row h2 small{color:var(--muted);font-weight:600;font-size:14px}
 .strip{position:relative}
 .track{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;padding:6px 56px 14px;scroll-padding:0 56px;scrollbar-width:none}
@@ -305,6 +307,7 @@ main{margin-left:var(--rail);min-height:100vh;position:relative}
   #rail a.on{color:var(--ink)!important}
   main{padding-bottom:80px}
   .hero{padding:80px 18px 20px;min-height:58vh}
+  .addsec{margin-left:18px;margin-right:18px}
   .row h2,.page>h1,.page>.sub,.search,.seasons,.page h2.sec{margin-left:18px;margin-right:18px}
   .track{padding:6px 18px 12px;scroll-padding:0 18px;gap:10px}
   .card{width:62vw}
@@ -743,6 +746,8 @@ async function pageHome(main, live) {
   const paint = () => {
     const mine = rows.map(([t, items]) => [t, items.filter(keepKind)]).filter(r => r[1].length);
     const more = ((extra && extra.ok && extra.rows) || []).map(r => [r.title, (r.items || []).map(suggestionItem).filter(keepKind)]).filter(r => r[1].length);
+    // arriba lo que hay en la biblioteca; debajo de la barra, lo que aún no hay
+    const divider = more.length ? `<div class="addsec"><span>Añadir contenido</span></div>` : "";
     main.innerHTML = `<div id="mobileTop"><img src="/everflix/logo-full.png" alt="Everflix"></div>
       <nav class="kindnav">${KINDS.map(([k, t]) => `<a href="javascript:void 0" data-kind="${k}" class="${k === homeKind ? "on" : ""}">${t}</a>`).join("")}</nav>
       <section class="hero" id="hero"></section><div class="rows" id="rows"></div>`;
@@ -753,7 +758,7 @@ async function pageHome(main, live) {
     });
     const first = (mine[0] || more[0] || [])[1]?.[0];
     if (first) paintHero($("#hero"), first); else $("#hero").innerHTML = `<h1>Everflix</h1><p class="ov">Aún no hay nada aquí.</p>`;
-    $("#rows").innerHTML = mine.concat(more).map(([t, items]) => rowHtml(t, items)).join("");
+    $("#rows").innerHTML = mine.map(([t, items]) => rowHtml(t, items)).join("") + divider + more.map(([t, items]) => rowHtml(t, items)).join("");
     wireCards($("#rows"), it => paintHero($("#hero"), it));
   };
   paint();

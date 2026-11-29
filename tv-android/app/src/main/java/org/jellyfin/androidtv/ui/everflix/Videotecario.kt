@@ -102,7 +102,10 @@ class Videotecario(jellyfinUrl: String?, private val token: String?) {
 		runCatching {
 			val body = request(URL("$base/api/pedir/home"), null, readTimeout = 30000) ?: return@runCatching emptyList()
 			Json.parseToJsonElement(body).jsonObject["rows"]?.jsonArray.orEmpty().map { it.jsonObject }.map { o ->
-				DiscoverRow(o["title"]?.jsonPrimitive?.content.orEmpty(), o["items"].toTitles())
+				// the first row from outside the library carries the divider: above is what you have, below what you could add
+				val title = o["title"]?.jsonPrimitive?.content.orEmpty()
+				val section = o["section"]?.jsonPrimitive?.contentOrNull.orEmpty()
+				DiscoverRow(if (section.isBlank()) title else "——  $section  ——     $title", o["items"].toTitles())
 			}.filter { it.titles.isNotEmpty() }
 		}.onFailure { Timber.w(it, "Videotecario home failed") }.getOrDefault(emptyList())
 	}

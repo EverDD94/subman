@@ -115,12 +115,33 @@ function loadHome() as object
     if skip.count() > 0 then p.ExcludeItemIds = skip.join(",")
 
     rows = []
-    addRow(rows, "Continuar viendo", got[0])
+    addRow(rows, "Continuar viendo", latestPerSeries(listOf(got[0])))
     addRow(rows, "Siguiente", got[1])
     addRow(rows, "Recomendado para ti", ef.getJellyfin(`Users/${efUid()}/Items`, p))
     addRow(rows, "Lo último en tu biblioteca", got[2])
     addRow(rows, "Mi lista", got[3])
     return { rows: rows }
+end function
+
+' Keeps only the most recent half-watched episode of each series (Ajustes → Continuar viendo), on by default
+function latestPerSeries(items as object) as object
+    v = invalid
+    if isValid(m.global.session) and isValid(m.global.session.user) and isValid(m.global.session.user.settings) then v = m.global.session.user.settings["ef.resumeLatestPerSeries"]
+    if isValid(v) and LCase(`${v}`) = "false" then return items
+    out = []
+    seen = {}
+    for each it in items
+        sid = it.LookupCI("SeriesId")
+        if isValid(sid) and sid <> ""
+            if not seen.DoesExist(sid)
+                seen[sid] = true
+                out.push(it)
+            end if
+        else
+            out.push(it)
+        end if
+    end for
+    return out
 end function
 
 ' Courses (libraries named like "Invested Academy" or "Cursos") are there to watch on purpose, never to recommend

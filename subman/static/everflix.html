@@ -658,8 +658,15 @@ async function homeRows() {
   if (skip.length) p.ExcludeItemIds = skip.join(",");
   const rec = await jf(`/Users/${U()}/Items`, p).catch(() => null);
   const L = x => (x && x.Items) || [];
-  return [["Continuar viendo", L(resume)], ["Siguiente", L(next)], ["Recomendado para ti", L(rec)],
+  return [["Continuar viendo", latestPerSeries(L(resume))], ["Siguiente", L(next)], ["Recomendado para ti", L(rec)],
           ["Lo último en tu biblioteca", L(latest)], ["Mi lista", L(mine)]].filter(r => r[1].length);
+}
+// Continuar viendo: de cada serie solo el capítulo a medias más reciente (Perfil → ajuste; activado por defecto)
+function resumeLatest() { try { return localStorage.getItem("efResumeLatest") !== "0"; } catch (e) { return true; } }
+function latestPerSeries(items) {
+  if (!resumeLatest()) return items;
+  const seen = new Set();
+  return items.filter(it => !it.SeriesId || (!seen.has(it.SeriesId) && seen.add(it.SeriesId)));
 }
 async function favouriteGenres(played) {
   const counts = {}, perSeries = {};
@@ -1354,9 +1361,10 @@ async function pageProfile(main) {
     : `<div style="width:120px;height:120px;border-radius:50%;background:var(--card-2);display:grid;place-items:center">${ico("user")}</div>`;
   main.innerHTML = `<div class="page"><div style="margin:0 56px;display:flex;gap:24px;align-items:center;flex-wrap:wrap">${avatar}<div><h1 style="margin:0;font:900 44px var(--font);text-transform:uppercase">${esc(me.Name)}</h1>
     <p style="color:var(--muted);margin:4px 0 0">${ADMIN ? "Administrador" : "Usuario"} de Jellyfin</p></div></div>
-    <div class="acts" style="margin:30px 56px">${ADMIN ? `<a class="btn" href="/">${ico("vt")}Abrir Videotecario</a>` : ""}<button class="btn" id="langReset">${ico("globe")}Olvidar idioma elegido</button><button class="btn" id="out">${ico("out")}Salir</button></div>
+    <div class="acts" style="margin:30px 56px">${ADMIN ? `<a class="btn" href="/">${ico("vt")}Abrir Videotecario</a>` : ""}<button class="btn" id="resumeLatest">${ico("check")}Continuar viendo: solo el último capítulo · ${resumeLatest() ? "Sí" : "No"}</button><button class="btn" id="langReset">${ico("globe")}Olvidar idioma elegido</button><button class="btn" id="out">${ico("out")}Salir</button></div>
     <p class="sub" style="margin-top:0">Everflix en el navegador va a la par con la app de la tele (Roku y Google TV): misma portada, fichas y reproductor.</p></div>`;
   $("#out").onclick = async () => { await fetch("/api/ef/logout", {method: "POST"}); location.hash = ""; showLogin(); };
+  $("#resumeLatest").onclick = () => { const v = !resumeLatest(); try { localStorage.setItem("efResumeLatest", v ? "1" : "0"); } catch (e) {} toast(v ? "Solo saldrá el último capítulo de cada serie" : "Saldrán también los capítulos anteriores a medias"); pageProfile(main); };
   $("#langReset").onclick = () => { setLangPref({}); toast("Vuelve a español por defecto"); };
 }
 

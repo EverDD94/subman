@@ -55,9 +55,8 @@ sub build(views as object)
         icon = iconFor(LCase(view.Name ?? ""), icon)
         entries.push({ key: "lib:" + view.Id, label: view.Name, icon: icon, view: view })
     end for
-    for each mood in ef.moods()
-        entries.push({ key: "mood:" + mood[0], label: mood[1], icon: "mood-" + mood[0], mood: true })
-    end for
+    ' Todas las clasificaciones juntas, una fila por cada una
+    entries.push({ key: "moods", label: "¿Qué te apetece?", icon: "mood-reir", mood: true })
     entries.push({ divider: true })
     entries.push({ key: "requests", label: ef.isAdmin() ? "Descargas" : "Mis peticiones", icon: "plus" })
     entries.push({ key: "settings", label: "Ajustes", icon: "gear" })

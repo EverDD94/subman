@@ -572,6 +572,9 @@ const MOODS = [["reir", "Reírme a carcajadas", ["Comedia", "Comedy"]], ["accion
   ["familia", "Verla con la familia", ["Familia", "Family", "Kids"]], ["historia", "Viajar al pasado", ["Historia", "History"]],
   ["guerra", "Sobrevivir a la guerra", ["Bélica", "War", "War & Politics"]], ["oeste", "Duelo al sol", ["Western"]],
   ["musica", "Que suene la música", ["Música", "Music"]], ["real", "Que sea de verdad", ["Documental", "Documentary"]]];
+const MOOD_GENRE = {reir: "Comedia", accion: "Acción", miedo: "Terror", aventura: "Aventura", futuro: "Ciencia ficción", magia: "Fantasía",
+  intriga: "Misterio", crimen: "Crimen", nervios: "Suspense", amor: "Romance", llorar: "Drama", pensar: "Documental y política",
+  dibujos: "Animación", familia: "Familiar", historia: "Historia", guerra: "Bélica", oeste: "Western", musica: "Música", real: "Documental"};
 let railLibsOpen = false;
 function libIcon(v) {
   const n = (v.Name || "").toLowerCase(), t = (v.CollectionType || "").toLowerCase();
@@ -594,7 +597,7 @@ function paintRail() {
     <hr class="lib">
     ${libs.length ? `<a class="lib" href="#" id="libsBtn" data-r="bibliotecas">${ico("folder")}<span>Bibliotecas</span></a>
     <div class="libs" id="libsBox" ${railLibsOpen ? "" : "hidden"}>${libs.map(v => `<a class="lib" href="#/lib/${v.Id}" data-r="lib/${v.Id}">${ico(libIcon(v))}<span>${esc(v.Name)}</span></a>`).join("")}</div>` : ""}
-    ${MOODS.map(([k, n]) => `<a class="lib mood" href="#/clas/${k}" data-r="clas/${k}">${ico("m_" + k)}<span>${n}</span></a>`).join("")}
+    <a class="lib mood" href="#/clas/all" data-r="clas/all">${ico("m_reir")}<span>¿Qué te apetece?</span></a>
     <hr>
     <a href="#/peticiones" data-r="peticiones">${ico("plus")}<span>${ADMIN ? "Descargas" : "Mis peticiones"}</span></a>
     <div class="grow"></div>
@@ -762,11 +765,22 @@ async function pageLibrary(kind, id, ) {
   }
   let genres, kindNav = "";
   if (kind === "clas") {
-    const m = MOODS.find(x => x[0] === id) || MOODS[0];
-    title = m[1]; genres = m[2].join("|");
+    const m = id === "all" ? ["all", "¿Qué te apetece?", []] : MOODS.find(x => x[0] === id) || MOODS[0];
+    title = m[1]; genres = m[2].join("|") || undefined;
     const k = new URLSearchParams(location.hash.split("?")[1] || "").get("k") || "all";
     types = k === "tv" ? "Series" : k === "movie" ? "Movie" : "Movie,Series";
     kindNav = `<nav class="kindnav">${KINDS.map(([x, t]) => `<a href="#/clas/${m[0]}${x === "all" ? "" : "?k=" + x}" class="${x === k ? "on" : ""}">${t}</a>`).join("")}</nav>`;
+  }
+  if (kind === "clas" && id === "all") {
+    // ¿Qué te apetece?: una petición pequeña por clasificación (40 al azar), en paralelo
+    const got = await Promise.all(MOODS.map(([k, n, gs]) => jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: types, Genres: gs.join("|"),
+      SortBy: "Random", Limit: 40, Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false}).then(r => [`${n} (${MOOD_GENRE[k]})`, r.Items || []]).catch(() => [n, []])));
+    const moodRows = got.filter(r => r[1].length);
+    if (!moodRows.length) { main.innerHTML = `${kindNav}<div class="page"><h1>${esc(title)}</h1><p class="empty">Aún no hay nada aquí.</p></div>`; return; }
+    main.innerHTML = `${kindNav}<section class="hero" id="hero"></section><div class="rows" id="rows">${moodRows.map(([t, its]) => rowHtml(t, its, "wide")).join("")}</div>`;
+    paintHero($("#hero"), moodRows[0][1][0]);
+    wireCards($("#rows"), it => paintHero($("#hero"), it));
+    return;
   }
   const base = {Recursive: true, IncludeItemTypes: types, ParentId: parent, Genres: genres, Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false};
   const [recent, all] = await Promise.all([jf(`/Users/${U()}/Items`, {...base, SortBy: "DateCreated", SortOrder: "Descending", Limit: 24}),

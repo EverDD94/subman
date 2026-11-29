@@ -33,7 +33,7 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 /** Everflix: what the home shows. "all" = Explorar (todo mezclado), "tv" = Series, "movie" = Películas. */
 object HomeKind {
 	val value = MutableStateFlow("all")
-	val kinds = listOf("all" to "Explorar", "tv" to "Series", "movie" to "Películas")
+	val kinds = listOf("all" to "Explorar", "tv" to "TV Shows", "movie" to "Películas")
 
 	fun itemTypes(): Set<BaseItemKind> = when (value.value) {
 		"tv" -> setOf(BaseItemKind.SERIES)

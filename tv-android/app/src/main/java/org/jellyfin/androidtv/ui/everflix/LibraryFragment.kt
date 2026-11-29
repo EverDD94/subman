@@ -152,6 +152,7 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 
 	// The whole library is needed to sort it into genre rows: pages of 300 with the light field set
 	LaunchedEffect(library?.id, allShows, mood?.first) {
+		if (mood?.first == ALL_MOODS) return@LaunchedEffect
 		val all = mutableListOf<BaseItemDto>()
 		while (true) {
 			val page = withContext(Dispatchers.IO) {
@@ -187,15 +188,42 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 			else -> items
 		}
 	}
-	val rows = remember(shown) {
-		if (mood?.first == ALL_MOODS) {
-			// Una fila por clasificación, con el género entre paréntesis; un título puede salir en varias
-			EVERFLIX_MOODS.mapNotNull { (key, name, genres) ->
-				val wanted = genres.map { it.lowercase() }.toSet()
-				val hits = shown.filter { item -> item.genres.orEmpty().any { it.lowercase().trim() in wanted } }.take(40)
-				if (hits.isEmpty()) null else "$name (${EVERFLIX_MOOD_GENRE[key]})" to hits
+	// ¿Qué te apetece?: una petición pequeña por clasificación (40 al azar); cada fila aparece al llegar
+	var moodRows by remember { mutableStateOf<List<Pair<String, List<BaseItemDto>>>>(emptyList()) }
+	LaunchedEffect(mood?.first, moodKind) {
+		if (mood?.first != ALL_MOODS) return@LaunchedEffect
+		moodRows = emptyList()
+		val types = when (moodKind) {
+			"tv" -> setOf(BaseItemKind.SERIES)
+			"movie" -> setOf(BaseItemKind.MOVIE)
+			else -> setOf(BaseItemKind.SERIES, BaseItemKind.MOVIE)
+		}
+		var first = true
+		for ((key, name, genres) in EVERFLIX_MOODS) {
+			val got = withContext(Dispatchers.IO) {
+				runCatching {
+					api.itemsApi.getItems(
+						recursive = true,
+						includeItemTypes = types,
+						genres = genres,
+						sortBy = setOf(ItemSortBy.RANDOM),
+						fields = ItemRepository.browseFields,
+						limit = 40,
+					).content.items
+				}.onFailure { Timber.w(it, "Failed to load mood") }.getOrNull()
+			}.orEmpty()
+			if (got.isNotEmpty()) {
+				moodRows = moodRows + ("$name (${EVERFLIX_MOOD_GENRE[key]})" to got)
+				if (first) {
+					first = false
+					items = got
+					runCatching { firstCard.requestFocus() }
+				}
 			}
-		} else genreRows(shown, if (mood != null) "Mezcla" else "Recién añadidas")
+		}
+	}
+	val rows = remember(shown, moodRows) {
+		if (mood?.first == ALL_MOODS) moodRows else genreRows(shown, if (mood != null) "Mezcla" else "Recién añadidas")
 	}
 
 	Box(Modifier.fillMaxSize().background(Color(0xFF0B0D12))) {

@@ -64,6 +64,7 @@ sub init()
     m.parentId = invalid
     m.genres = invalid
     m.allMoods = false
+    m.restartMoods = false
     m.items = []
     m.content = invalid
 end sub
@@ -87,7 +88,7 @@ sub onSetup()
         m.genres = invalid
         m.kindMenu.visible = true
         m.rail.active = "moods"
-        loadMore()
+        startMoods()
     else if s.kind = "mood"
         moods = ef.moods()
         mood = moods[0]
@@ -147,8 +148,67 @@ sub loadMore()
     m.task.control = "RUN"
 end sub
 
+' ¿Qué te apetece?: una petición pequeña por clasificación (40 al azar), cada fila aparece al llegar
+sub startMoods()
+    m.moodIdx = 0
+    m.moodContent = CreateObject("roSGNode", "ContentNode")
+    m.content = m.moodContent
+    m.row.content = m.moodContent
+    m.empty.text = "Cargando…"
+    m.empty.visible = true
+    m.firstMood = true
+    loadMood()
+end sub
+
+sub loadMood()
+    moods = ef.moods()
+    if m.moodIdx >= moods.count()
+        m.loading = false
+        if m.moodContent.getChildCount() = 0 then m.empty.text = "No hay nada aquí todavía."
+        return
+    end if
+    k = m.kinds[m.kind]
+    types = "Movie,Series"
+    if k = "tv" then types = "Series"
+    if k = "movie" then types = "Movie"
+    m.loading = true
+    m.task.job = "items"
+    m.task.args = { params: { Recursive: true, IncludeItemTypes: types, Genres: moods[m.moodIdx][2], SortBy: "Random", Limit: 40 } }
+    m.task.control = "RUN"
+end sub
+
+sub onMoodRow(r as object)
+    moods = ef.moods()
+    mood = moods[m.moodIdx]
+    if isValid(r) and isValid(r.items) and r.items.count() > 0
+        node = m.moodContent.createChild("ContentNode")
+        node.title = mood[1] + " (" + mood[3] + ")"
+        for each item in r.items
+            node.appendChild(ef.itemNode(item))
+        end for
+        m.loaded += r.items.count()
+        if m.firstMood
+            m.firstMood = false
+            m.empty.visible = false
+            if not m.rail.hasFocus() and not m.inKindMenu then m.row.setFocus(true)
+            showFocused()
+        end if
+    end if
+    m.moodIdx++
+    loadMood()
+end sub
+
 sub onPage()
     r = m.task.result
+    if m.allMoods = true
+        if m.restartMoods = true
+            m.restartMoods = false
+            startMoods()
+        else
+            onMoodRow(r)
+        end if
+        return
+    end if
     m.loading = false
     if not isValid(r) or not isValid(r.items) then return
     m.total = r.total
@@ -404,6 +464,13 @@ function onKeyEvent(key as string, press as boolean) as boolean
         else if key = "OK"
             if m.kindCursor <> m.kind
                 m.kind = m.kindCursor
+                if m.allMoods = true
+                    m.loaded = 0
+                    ' if a row is still on its way, start over when it arrives
+                    if m.loading then m.restartMoods = true else startMoods()
+                    leaveKindMenu()
+                    return true
+                end if
                 buildRows(m.loaded >= m.total)
                 if isValid(m.row.content) and m.row.content.getChildCount() > 0 then m.row.jumpToRowItem = [0, 0]
                 showFocused()

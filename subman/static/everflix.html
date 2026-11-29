@@ -771,6 +771,17 @@ async function pageLibrary(kind, id, ) {
     types = k === "tv" ? "Series" : k === "movie" ? "Movie" : "Movie,Series";
     kindNav = `<nav class="kindnav">${KINDS.map(([x, t]) => `<a href="#/clas/${m[0]}${x === "all" ? "" : "?k=" + x}" class="${x === k ? "on" : ""}">${t}</a>`).join("")}</nav>`;
   }
+  if (kind === "clas" && id === "all") {
+    // ¿Qué te apetece?: una petición pequeña por clasificación (40 al azar), en paralelo
+    const got = await Promise.all(MOODS.map(([k, n, gs]) => jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: types, Genres: gs.join("|"),
+      SortBy: "Random", Limit: 40, Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false}).then(r => [`${n} (${MOOD_GENRE[k]})`, r.Items || []]).catch(() => [n, []])));
+    const moodRows = got.filter(r => r[1].length);
+    if (!moodRows.length) { main.innerHTML = `${kindNav}<div class="page"><h1>${esc(title)}</h1><p class="empty">Aún no hay nada aquí.</p></div>`; return; }
+    main.innerHTML = `${kindNav}<section class="hero" id="hero"></section><div class="rows" id="rows">${moodRows.map(([t, its]) => rowHtml(t, its, "wide")).join("")}</div>`;
+    paintHero($("#hero"), moodRows[0][1][0]);
+    wireCards($("#rows"), it => paintHero($("#hero"), it));
+    return;
+  }
   const base = {Recursive: true, IncludeItemTypes: types, ParentId: parent, Genres: genres, Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false};
   const [recent, all] = await Promise.all([jf(`/Users/${U()}/Items`, {...base, SortBy: "DateCreated", SortOrder: "Descending", Limit: 24}),
                                            jf(`/Users/${U()}/Items`, {...base, SortBy: "SortName"})]);
@@ -779,17 +790,6 @@ async function pageLibrary(kind, id, ) {
   if (kind === "clas") {
     for (let i = items.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [items[i], items[j]] = [items[j], items[i]]; }
     recent.Items = items.slice(0, 24);
-  }
-  if (kind === "clas" && id === "all" && items.length) {
-    // una fila por clasificación, con el género entre paréntesis; un título puede salir en varias
-    const moodRows = MOODS.map(([k, n, gs]) => {
-      const want = new Set(gs.map(g => g.toLowerCase()));
-      return [`${n} (${MOOD_GENRE[k]})`, items.filter(it => (it.Genres || []).some(g => want.has(g.toLowerCase().trim()))).slice(0, 40)];
-    }).filter(r => r[1].length);
-    main.innerHTML = `${kindNav}<section class="hero" id="hero"></section><div class="rows" id="rows">${moodRows.map(([t, its]) => rowHtml(t, its, "wide")).join("")}</div>`;
-    paintHero($("#hero"), moodRows.length ? moodRows[0][1][0] : items[0]);
-    wireCards($("#rows"), it => paintHero($("#hero"), it));
-    return;
   }
   if (!items.length) { main.innerHTML = `${kindNav}<div class="page"><h1>${esc(title)}</h1><p class="empty">Aún no hay nada aquí.</p></div>`; return; }
   const byGenre = {};

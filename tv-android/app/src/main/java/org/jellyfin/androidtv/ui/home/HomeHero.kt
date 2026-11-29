@@ -43,7 +43,7 @@ private val Ink = Color(0xFFF4F2EE)
  * drawn by BackgroundService), with episode, time left and synopsis.
  */
 @Composable
-fun HomeHero(modifier: Modifier = Modifier) {
+fun HomeHero(modifier: Modifier = Modifier, topPadding: androidx.compose.ui.unit.Dp = 36.dp) {
 	val item by HomeSelection.item.collectAsState()
 
 	AnimatedContent(
@@ -54,7 +54,7 @@ fun HomeHero(modifier: Modifier = Modifier) {
 		modifier = modifier
 			.fillMaxWidth()
 			.height(260.dp)
-			.padding(start = 24.dp, top = 36.dp, end = 24.dp),
+			.padding(start = 24.dp, top = topPadding, end = 24.dp),
 	) { current ->
 		if (current != null) HeroDetails(current)
 	}

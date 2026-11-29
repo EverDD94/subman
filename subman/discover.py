@@ -191,6 +191,9 @@ class Discover:
                 movies.setdefault(_norm(r["title"]), set()).add(r["year"])
             else:
                 series.add(_norm(r["title"]))
+                m = _TMDBID.search(r["path"])  # «12 12 12 (2026) [tmdbid-254630]»: por número, que el título con cifras falla
+                if m:
+                    ids["tv"].add(int(m.group(1)))
         jf = self.cfg.get("jellyfin", {})
         if jf.get("url") and jf.get("api_key"):
             try:

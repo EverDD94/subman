@@ -961,6 +961,7 @@ function paintDetails() {
       <button class="tile ${ud.IsFavorite ? "sel" : ""}" data-k="favorite" data-h="${ud.IsFavorite ? "En mi lista · pulsa para quitar" : "Añadir a mi lista"}">${ico(ud.IsFavorite ? "heartFull" : "heart")}Mi lista</button>
       ${det.rateRef ? `<button class="tile ${rateText !== "Calificar" ? "sel" : ""}" data-k="rate" data-h="Califica para mejorar tus recomendaciones">${ico("star")}${esc(rateText)}</button>` : ""}
       ${det.rateRef ? `<button class="tile ${det.following ? "sel" : ""}" data-k="follow" data-h="${det.following ? "Siguiendo: lo nuevo se baja solo · pulsa para dejar de seguir" : it.Type === "Series" ? "Bajar solos los capítulos y temporadas nuevas" : "Bajar sola la próxima parte de la saga"}">${ico(det.following ? "check" : "plus")}${det.following ? "Siguiendo" : "Seguir"}</button>` : ""}
+      ${det.rateRef && it.Type === "Series" ? `<button class="tile" data-k="more" data-h="Vuelve a buscar la serie y baja sólo los capítulos que te faltan">${ico("plus")}Buscar capítulos nuevos</button>` : ""}
       ${langText ? `<button class="tile" data-k="langs" data-h="Audio y subtítulos · ${esc(langText)}">${ico("globe")}Idioma</button>` : ""}
     </div><div class="hint" id="hint">${langText ? "Audio y subtítulos · " + esc(langText) : ""}</div>`;
   el.querySelectorAll(".tile").forEach(b => {
@@ -1001,6 +1002,10 @@ async function detailAction(k, target) {
     const r = await vt("/api/pedir/autofollow", {item: det.rateRef, on});
     if (!r.ok) return toast(r.error || "No se pudo guardar");
     det.following = on; toast(on ? "Siguiendo: lo nuevo se bajará solo" : "Ya no la sigues"); return paintDetails();
+  }
+  if (k === "more") {
+    const r = await vt("/api/pedir/ask", {item: det.rateRef});
+    return toast(r.ok ? "Buscando: lo que falte se descargará solo" : r.error || "No se pudo pedir");
   }
   if (k === "langs") {
     const L = det.langs, opts = [];

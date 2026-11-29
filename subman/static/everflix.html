@@ -1460,13 +1460,19 @@ const HLS_URL = "/everflix/hls.min.js";  // hls.js 1.5.13 (Apache-2.0), servido 
 let hlsLoading = null;
 function loadHls() { return hlsLoading || (hlsLoading = new Promise((ok, ko) => { const s = document.createElement("script"); s.src = HLS_URL; s.onload = ok; s.onerror = ko; document.head.appendChild(s); })); }
 const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
-const QUALITY = [["auto", "Automática"], ["orig", "Original"], ["20000000", "Alta (20 Mbps)"], ["8000000", "Media (8 Mbps)"], ["4000000", "Baja (4 Mbps)"], ["2000000", "Muy baja (2 Mbps)"]];
+const QUALITY = [["auto", "Automática (máxima)"], ["orig", "Original"], ["20000000", "Alta (20 Mbps)"], ["8000000", "Media (8 Mbps)"], ["4000000", "Baja (4 Mbps)"], ["2000000", "Muy baja (2 Mbps)"]];
 function directOk(ms, audioIdx) {  // el navegador lo abre tal cual (sin que el NAS convierta nada)
   const v = (ms.MediaStreams || []).find(s => s.Type === "Video"), a = (ms.MediaStreams || []).find(s => s.Index === audioIdx);
   const def = (ms.MediaStreams || []).find(s => s.Type === "Audio" && s.IsDefault) || (ms.MediaStreams || []).find(s => s.Type === "Audio");
   const cont = (ms.Container || "").toLowerCase();
-  return ["mp4", "m4v", "mov"].some(c => cont.split(",").includes(c)) && v && (v.Codec || "").toLowerCase() === "h264"
-    && (!a || ["aac", "mp3"].includes((a.Codec || "").toLowerCase())) && (!a || !def || a.Index === def.Index);
+  if (!v || (a && def && a.Index !== def.Index)) return false;
+  const vc = (v.Codec || "").toLowerCase(), ac = a ? (a.Codec || "").toLowerCase() : "";
+  const el = document.createElement("video"), MS = window.MediaSource;
+  const can = t => el.canPlayType(t) !== "" || !!(MS && MS.isTypeSupported && MS.isTypeSupported(t));
+  const vOk = vc === "h264" || (["hevc", "h265"].includes(vc) && can('video/mp4; codecs="hvc1.1.6.L120.90"')) || (vc === "vp9" && can('video/webm; codecs="vp9"')) || (vc === "av1" && can('video/mp4; codecs="av01.0.08M.08"'));
+  const aOk = !a || ["aac", "mp3", "opus", "flac", "vorbis"].includes(ac) || (["ac3", "eac3"].includes(ac) && can('audio/mp4; codecs="' + (ac === "ac3" ? "ac-3" : "ec-3") + '"'));
+  const cOk = cont.split(",").some(c => ["mp4", "m4v", "mov", "webm"].includes(c) || (c === "mkv" || c === "matroska") && can("video/webm"));
+  return vOk && aOk && cOk && (v.BitDepth || 8) <= (vc === "h264" ? 8 : 10);
 }
 async function startPlay(id, fromStart) {
   closePlayer(true);
@@ -1583,7 +1589,11 @@ async function loadSource(at) {
       SegmentContainer: "ts", MinSegments: 1, BreakOnNonKeyFrames: true, h264Profile: "high,main,baseline", h264Level: 51,
       AllowVideoStreamCopy: P.quality === "auto" || P.quality === "orig", AllowAudioStreamCopy: true, StartTimeTicks: 0};
     if (/^\d+$/.test(P.quality)) { p.MaxStreamingBitrate = P.quality; p.VideoBitrate = Math.round(P.quality * .9); p.AudioBitrate = 192000; }
-    else p.MaxStreamingBitrate = 120000000;
+    else {  // Automática/Original: copia el video si se puede y, si hay que convertir, con bitrate alto (sin esto Jellyfin lo deja muy bajo)
+      const vs = (ms.MediaStreams || []).find(s => s.Type === "Video"), srcBr = (vs && vs.BitRate) || ms.Bitrate || 8000000;
+      p.MaxStreamingBitrate = 120000000; p.VideoBitrate = Math.max(10000000, Math.min(40000000, Math.round(srcBr * 2))); p.AudioBitrate = 256000;
+    }
+    p.EnableAdaptiveBitrateStreaming = false;
     if (burn) { p.SubtitleStreamIndex = P.sub; p.SubtitleMethod = "Encode"; }
     src = `/ef/jf/Videos/${item.Id}/master.m3u8?` + qs(p);
   }
@@ -1602,10 +1612,10 @@ async function loadSource(at) {
     v.onerror = () => { if (P && P.method === "DirectPlay") { P.quality = "orig"; loadSource(v.currentTime || at); } else toast("No se pudo reproducir"); };
   } else {
     try { await loadHls(); } catch (e) { return toast("No se pudo cargar el reproductor"); }
-    const hls = new Hls({xhrSetup: x => { x.withCredentials = true; }, maxBufferLength: 40, startPosition: at > 1 ? at : -1});
+    const hls = new Hls({xhrSetup: x => { x.withCredentials = true; }, maxBufferLength: 40, startLevel: 0, capLevelToPlayerSize: false, abrEwmaDefaultEstimate: 50000000, startPosition: at > 1 ? at : -1});
     P.hls = hls;
     hls.loadSource(src); hls.attachMedia(v);
-    hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => { $("#plPlay").innerHTML = ico("play"); $("#plSpin").hidden = true; }));
+    hls.on(Hls.Events.MANIFEST_PARSED, (e, d) => { const top = (d.levels || []).reduce((b, l, i, a) => l.bitrate > a[b].bitrate ? i : b, 0); hls.autoLevelCapping = -1; hls.currentLevel = top; v.play().catch(() => { $("#plPlay").innerHTML = ico("play"); $("#plSpin").hidden = true; }); });
     hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) { if (d.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad(); else if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError(); else toast("No se pudo reproducir"); } });
   }
 }

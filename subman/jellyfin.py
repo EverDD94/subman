@@ -122,19 +122,20 @@ def latest(url: str, api_key: str, limit: int = 300) -> list[dict]:
 
 
 def series(url: str, api_key: str) -> list[dict]:
-    """Las series de Jellyfin con su número de TheMovieDB y la temporada más alta que hay."""
+    """Las series de Jellyfin con su número de TheMovieDB y el último capítulo que hay (temporada, capítulo)."""
     base = url.rstrip("/")
-    top: dict[str, int] = {}
-    for it in _items(base, api_key, {"Recursive": "true", "IncludeItemTypes": "Season", "EnableImages": "false",
+    top: dict[str, tuple] = {}  # serie → (temporada, capítulo) más alto que hay
+    for it in _items(base, api_key, {"Recursive": "true", "IncludeItemTypes": "Episode", "EnableImages": "false",
                                      "EnableUserData": "false"}):
-        if it.get("SeriesId") and isinstance(it.get("IndexNumber"), int):
-            top[it["SeriesId"]] = max(top.get(it["SeriesId"], 0), it["IndexNumber"])
+        se, ep = it.get("ParentIndexNumber"), it.get("IndexNumber")
+        if it.get("SeriesId") and isinstance(se, int) and se > 0 and isinstance(ep, int):
+            top[it["SeriesId"]] = max(top.get(it["SeriesId"], (0, 0)), (se, ep))
     out = []
     for it in _items(base, api_key, {"Recursive": "true", "IncludeItemTypes": "Series", "Fields": "ProviderIds,OriginalTitle",
                                      "EnableImages": "false", "EnableUserData": "false"}):
         ids = {k.lower(): v for k, v in (it.get("ProviderIds") or {}).items() if v}
         out.append({"name": it.get("Name", ""), "original": it.get("OriginalTitle", ""), "tmdb": ids.get("tmdb"),
-                    "season": top.get(it.get("Id"), 0)})
+                    "season": top.get(it.get("Id"), (0, 0))})
     return out
 
 

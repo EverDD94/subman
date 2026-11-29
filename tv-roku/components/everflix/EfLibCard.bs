@@ -7,7 +7,7 @@ sub init()
     m.ring = m.top.findNode("ring")
     m.progress = m.top.findNode("progress")
     m.name.font = ef.font(ef.FONT_BOLD, 24)
-    m.top.scaleRotateCenter = [220, 0]  ' grow down and to both sides, so it never covers the next card
+    m.top.scaleRotateCenter = [0, 0]  ' grow down and right (the gap to the next card leaves room), so the first card is never cut on the left
 end sub
 
 sub onContent()

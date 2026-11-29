@@ -85,8 +85,8 @@ main{margin-left:var(--rail);min-height:100vh;position:relative}
 
 /* ---- filas ---- */
 .rows{padding:0 0 60px}
-.kindnav{position:absolute;top:28px;left:56px;z-index:6;display:flex;gap:30px}
-.kindnav a{color:rgba(255,255,255,.62);text-decoration:none;font-weight:600;font-size:17px;padding:4px 0;border-bottom:2px solid transparent;outline:none}
+.kindnav{position:absolute;top:26px;left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:34px;padding:0 6px;border-bottom:1px solid rgba(255,255,255,.18)}
+.kindnav a{color:rgba(255,255,255,.62);text-decoration:none;font-weight:600;font-size:17px;padding:4px 0 7px;margin-bottom:-1px;border-bottom:1.5px solid transparent;outline:none}
 .kindnav a:hover,.kindnav a:focus{color:#fff}
 .kindnav a.on{color:#fff;border-bottom-color:var(--accent)}
 .row{margin-top:26px}
@@ -321,7 +321,7 @@ main{margin-left:var(--rail);min-height:100vh;position:relative}
 }
 #mobileTop{display:none;position:absolute;top:0;left:0;right:0;z-index:5;padding:14px 18px;align-items:center;justify-content:space-between}
 #mobileTop img{height:30px}
-@media (max-width:760px){.kindnav{top:58px;left:18px;gap:22px}.kindnav a{font-size:15px}}
+@media (max-width:760px){.kindnav{top:58px;gap:22px}.kindnav a{font-size:15px}}
 .notice{position:fixed;top:28px;left:50%;transform:translateX(-50%);z-index:95;width:min(560px,calc(100% - 32px));background:rgba(18,21,28,.92);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-radius:20px;padding:18px 22px;box-shadow:0 20px 60px rgba(0,0,0,.6);display:flex;gap:14px;align-items:flex-start;animation:drop .3s ease}
 .notice b{display:block;font:800 18px var(--font)}
 .notice p{margin:4px 0 0;color:#d6dae3;font-size:17px;white-space:pre-wrap}

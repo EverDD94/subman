@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,7 +51,10 @@ object HomeKind {
 @Composable
 fun HomeKindMenu(modifier: Modifier = Modifier) {
 	val current by HomeKind.value.collectAsState()
-	Row(modifier.padding(start = 24.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+	// Centrado arriba, con una línea fina debajo de las tres palabras
+	Box(modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
+	Column(Modifier.width(IntrinsicSize.Max)) {
+	Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
 		for ((kind, label) in HomeKind.kinds) {
 			val source = remember { MutableInteractionSource() }
 			val focused by source.collectIsFocusedAsState()
@@ -65,14 +71,17 @@ fun HomeKindMenu(modifier: Modifier = Modifier) {
 					fontWeight = FontWeight.SemiBold,
 					modifier = Modifier.onSizeChanged { w = it.width },
 				)
-				Spacer(Modifier.height(4.dp))
+				Spacer(Modifier.height(5.dp))
 				Box(
 					Modifier
 						.width(with(LocalDensity.current) { w.toDp() })
-						.height(2.dp)
+						.height(1.5.dp)
 						.background(if (on) Color(0xFF3D63E0) else if (focused) Color.White else Color.Transparent)
 				)
 			}
 		}
+	}
+	Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0x33FFFFFF)))
+	}
 	}
 }

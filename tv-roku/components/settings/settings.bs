@@ -391,12 +391,15 @@ sub boolSettingChanged()
     if isStringEqual(selectedSetting.settingName, "ui.home.useWebSectionArrangement")
         refreshMenu()
     end if
+    efSyncLangPrefs(selectedSetting.settingName)
 end sub
 
 sub radioSettingChanged()
     if m.radioSetting.focusedChild = invalid then return
     selectedSetting = m.userLocation.peek().children[m.settingsMenu.itemFocused]
     set_user_setting(selectedSetting.settingName, m.radioSetting.content.getChild(m.radioSetting.checkedItem).id)
+    session.user.settings.Save(selectedSetting.settingName, m.radioSetting.content.getChild(m.radioSetting.checkedItem).id)
+    efSyncLangPrefs(selectedSetting.settingName)
 
     if isStringEqual(selectedSetting.settingName, "imageBackground")
         scene = m.top.getScene()
@@ -505,7 +508,7 @@ end sub
 
 ' Everflix: hide Jellyfin-only settings (theme colors, home rows, codec tweaks)
 function efTrimConfig(tree as object) as object
-    keepPlayback = ["Continuar viendo: solo el último capítulo", "Are You Still Watching Popup", "Autoplay Episode Limit", "Bitrate Limit", "Burn in subtitle when transcoding", "Maximum Resolution", "Media Segment Actions", "Next Episode Button Time", "Text Subtitles Only", "Maximum Audio Channels"]
+    keepPlayback = ["Idioma de audio favorito", "Segundo idioma de audio favorito", "Idioma de subtítulos favorito", "Usar el audio original si falta el favorito", "Continuar viendo: solo el último capítulo", "Are You Still Watching Popup", "Autoplay Episode Limit", "Bitrate Limit", "Burn in subtitle when transcoding", "Maximum Resolution", "Media Segment Actions", "Next Episode Button Time", "Text Subtitles Only", "Maximum Audio Channels"]
     out = []
     for each node in tree
         if node.title = "User Interface" then continue for
@@ -522,3 +525,17 @@ function efTrimConfig(tree as object) as object
     end for
     return out
 end function
+
+' Everflix: language preferences live on the Jellyfin server (per user), so Google TV and the web share them
+sub efSyncLangPrefs(name as string)
+    if Left(name, 3) <> "ef." or name = "ef.resumeLatestPerSeries" then return
+    st = m.global.session.user.settings
+    orig = "true"
+    if st["ef.audioOriginal"] = false then orig = "false"
+    prefs = { "everflix-audio1": st["ef.audio1"] ?? "auto", "everflix-audio2": st["ef.audio2"] ?? "auto", "everflix-subs": st["ef.subs"] ?? "auto", "everflix-audioOriginal": orig }
+    if not isValid(m.langTask) then m.langTask = createObject("roSGNode", "EfTask")
+    m.langTask.job = "langPrefs"
+    m.langTask.args = { prefs: prefs }
+    m.langTask.control = "STOP"
+    m.langTask.control = "RUN"
+end sub

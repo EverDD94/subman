@@ -216,8 +216,27 @@ private fun DetailsScreen(id: UUID) {
 	val streams = target.mediaSources?.firstOrNull()?.mediaStreams.orEmpty()
 	val audios = streams.filter { it.type == MediaStreamType.AUDIO }.mapNotNull { it.language }.distinct()
 	val subs = streams.filter { it.type == MediaStreamType.SUBTITLE }.mapNotNull { it.language }.distinct()
+	val userSettings = koinInject<org.jellyfin.androidtv.preference.UserSettingPreferences>()
 	LaunchedEffect(target.id) {
-		if (subLang == null) subLang = subs.firstOrNull { it in SPANISH } ?: subs.firstOrNull() ?: ""
+		// Favourite languages from Ajustes > Reproducción
+		runCatching { userSettings.update() }
+		val p = org.jellyfin.androidtv.preference.UserSettingPreferences
+		fun pref(v: String) = v.takeUnless { it.isBlank() || it == "auto" }
+		fun find(list: List<String>, code: String?) = code?.let { c -> list.firstOrNull { sameLang(it, c) } }
+		if (audioLang == null && audios.isNotEmpty()) {
+			audioLang = find(audios, pref(userSettings[p.efAudio1]))
+				?: find(audios, pref(userSettings[p.efAudio2]))
+				?: (if (userSettings[p.efAudioOriginal] != "false") streams.firstOrNull { it.type == MediaStreamType.AUDIO && it.isDefault && it.language != null }?.language else null)
+				?: audios.first()
+		}
+		if (subLang == null) {
+			val sp = pref(userSettings[p.efSubs])
+			subLang = when {
+				sp == "off" -> ""
+				sp != null -> if (audioLang != null && sameLang(audioLang!!, sp)) "" else find(subs, sp) ?: ""
+				else -> subs.firstOrNull { it in SPANISH } ?: subs.firstOrNull() ?: ""
+			}
+		}
 	}
 	val rateSrc = if (current.type == BaseItemKind.EPISODE) series else current
 	fun saveRating(value: Int?) {
@@ -460,6 +479,9 @@ private fun GlassTile(icon: String, label: String, primary: Boolean = false, sel
 }
 
 private val SPANISH = setOf("spa", "es", "esp")
+
+/** Same language even if one file says "fre" and another "fra". */
+private fun sameLang(a: String, b: String) = a.equals(b, true) || langName(a) == langName(b)
 
 private fun langName(code: String): String = when (code.lowercase()) {
 	"spa", "es", "esp" -> "Español"

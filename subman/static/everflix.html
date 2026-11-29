@@ -873,13 +873,39 @@ const isSpanish = c => ["spa", "es", "esp"].includes((c || "").toLowerCase());
 function langPref() { try { return JSON.parse(localStorage.getItem("efLang") || "{}"); } catch (e) { return {}; } }
 function setLangPref(p) { try { localStorage.setItem("efLang", JSON.stringify(p)); } catch (e) {} }
 function langsOf(streams, type) { const out = []; (streams || []).forEach(s => { if (s.Type === type) { const c = s.Language || "und"; if (!out.includes(c)) out.push(c); } }); return out; }
-// Subtítulos en español por defecto (lo normal en casa: audio en inglés con subtítulos en español)
+// Idiomas favoritos de Ajustes > Reproducción, guardados en Jellyfin por usuario (los mismos que en Roku y Google TV)
+let EFP = {};
+const EF_LANGS = [["spa", "Español"], ["eng", "Inglés"], ["fra", "Francés"], ["por", "Portugués"], ["ita", "Italiano"], ["deu", "Alemán"], ["jpn", "Japonés"], ["kor", "Coreano"], ["zho", "Chino"], ["rus", "Ruso"]];
+const DP = () => `/DisplayPreferences/usersettings`;
+async function loadEfPrefs() {
+  try { const d = await jf(DP(), {userId: U(), client: "emby"}); EFP = (d && d.CustomPrefs) || {}; } catch (e) { EFP = {}; }
+}
+async function saveEfPref(key, value) {
+  let d; try { d = await jf(DP(), {userId: U(), client: "emby"}); } catch (e) { d = null; }
+  d = d || {Id: "usersettings", CustomPrefs: {}};
+  d.CustomPrefs = d.CustomPrefs || {};
+  d.CustomPrefs["everflix-" + key] = value;
+  await jf(DP(), {userId: U(), client: "emby"}, "POST", d);
+  EFP = d.CustomPrefs;
+  setLangPref({});  // lo elegido a mano en una ficha deja paso a los ajustes nuevos
+}
+const efp = k => { const v = EFP["everflix-" + k]; return v && v !== "auto" ? v : null; };
+const sameLang = (a, b) => !!a && !!b && (a.toLowerCase() === b.toLowerCase() || langName(a) === langName(b));
 function pickLangs(streams) {
   const audios = langsOf(streams, "Audio"), subs = langsOf(streams, "Subtitle"), pref = langPref();
-  let audio = pref.audio && audios.includes(pref.audio) ? pref.audio : audios[0];
+  const find = (list, c) => c ? list.find(x => sameLang(x, c)) : undefined;
+  // audio: lo elegido a mano > favorito > segundo favorito > original (pista por defecto) > el primero
+  let audio = pref.audio && audios.includes(pref.audio) ? pref.audio : null;
+  if (!audio) audio = find(audios, efp("audio1")) || find(audios, efp("audio2"));
+  if (!audio && efp("audioOriginal") !== "false") { const d = (streams || []).find(s => s.Type === "Audio" && s.IsDefault); if (d) audio = d.Language || "und"; }
+  if (!audio) audio = audios[0];
   let sub = pref.sub !== undefined ? (pref.sub === "" ? "" : subs.includes(pref.sub) ? pref.sub : null) : null;
-  if (sub === null) sub = subs.find(isSpanish) || subs[0] || "";
-  if (isSpanish(audio) && pref.sub === undefined) sub = "";  // ya se oye en español
+  if (sub === null) {
+    const sp = efp("subs");
+    if (sp === "off") sub = "";
+    else if (sp) sub = sameLang(audio, sp) ? "" : find(subs, sp) || "";  // si ya se oye en ese idioma, sin subtítulos
+    else { sub = subs.find(isSpanish) || subs[0] || ""; if (isSpanish(audio) && pref.sub === undefined) sub = ""; }
+  }
   return {audios, subs, audio, sub};
 }
 
@@ -1375,11 +1401,34 @@ async function pageProfile(main) {
     : `<div style="width:120px;height:120px;border-radius:50%;background:var(--card-2);display:grid;place-items:center">${ico("user")}</div>`;
   main.innerHTML = `<div class="page"><div style="margin:0 56px;display:flex;gap:24px;align-items:center;flex-wrap:wrap">${avatar}<div><h1 style="margin:0;font:900 44px var(--font);text-transform:uppercase">${esc(me.Name)}</h1>
     <p style="color:var(--muted);margin:4px 0 0">${ADMIN ? "Administrador" : "Usuario"} de Jellyfin</p></div></div>
-    <div class="acts" style="margin:30px 56px">${ADMIN ? `<a class="btn" href="/">${ico("vt")}Abrir Videotecario</a>` : ""}<button class="btn" id="resumeLatest">${ico("check")}Continuar viendo: solo el último capítulo · ${resumeLatest() ? "Sí" : "No"}</button><button class="btn" id="langReset">${ico("globe")}Olvidar idioma elegido</button><button class="btn" id="out">${ico("out")}Salir</button></div>
+    <div class="acts" style="margin:30px 56px">${ADMIN ? `<a class="btn" href="/">${ico("vt")}Abrir Videotecario</a>` : ""}<button class="btn" id="resumeLatest">${ico("check")}Continuar viendo: solo el último capítulo · ${resumeLatest() ? "Sí" : "No"}</button><button class="btn" id="out">${ico("out")}Salir</button></div>
+    <h2 style="margin:10px 56px 6px;font:800 22px var(--font)">Reproducción</h2>
+    <div class="acts" id="efLangs" style="margin:0 56px 30px;flex-wrap:wrap"></div>
     <p class="sub" style="margin-top:0">Everflix en el navegador va a la par con la app de la tele (Roku y Google TV): misma portada, fichas y reproductor.</p></div>`;
   $("#out").onclick = async () => { await fetch("/api/ef/logout", {method: "POST"}); location.hash = ""; showLogin(); };
   $("#resumeLatest").onclick = () => { const v = !resumeLatest(); try { localStorage.setItem("efResumeLatest", v ? "1" : "0"); } catch (e) {} toast(v ? "Solo saldrá el último capítulo de cada serie" : "Saldrán también los capítulos anteriores a medias"); pageProfile(main); };
-  $("#langReset").onclick = () => { setLangPref({}); toast("Vuelve a español por defecto"); };
+  await loadEfPrefs();
+  paintEfLangs();
+}
+const EF_ROWS = [["audio1", "Idioma de audio favorito", [["auto", "Sin preferencia"]]], ["audio2", "Segundo idioma de audio favorito", [["auto", "Ninguno"]]],
+  ["subs", "Idioma de subtítulos favorito", [["auto", "Automático (español)"], ["off", "Sin subtítulos"]]]];
+function paintEfLangs() {
+  const box = $("#efLangs"); if (!box) return;
+  const val = k => EFP["everflix-" + k] || "auto";
+  const orig = val("audioOriginal") !== "false";
+  box.innerHTML = EF_ROWS.map(([k, t, first]) => { const o = first.concat(EF_LANGS).find(x => x[0] === val(k)); return `<button class="btn" data-ef="${k}">${esc(t)}: <b style="margin-left:4px">${esc(o ? o[1] : val(k))}</b></button>`; }).join("")
+    + `<button class="btn" data-ef="audioOriginal">${orig ? "☑" : "☐"} Si no está el idioma favorito de audio, usar el idioma original</button>`;
+  box.querySelectorAll("[data-ef]").forEach(b => b.onclick = async () => {
+    const k = b.dataset.ef;
+    let v;
+    if (k === "audioOriginal") v = orig ? "false" : "true";
+    else {
+      const [, t, first] = EF_ROWS.find(r => r[0] === k);
+      v = await choose(t, "Se aplica al abrir cualquier título, también en la tele.", first.concat(EF_LANGS), val(k));
+      if (v === null) return;
+    }
+    try { await saveEfPref(k, v); paintEfLangs(); toast("Guardado"); } catch (e) { toast(e.message); }
+  });
 }
 
 // ---------- Reproductor ----------
@@ -1763,6 +1812,7 @@ async function boot(user) {
   const v = await jf(`/Users/${U()}/Views`).catch(() => ({Items: []}));
   views = v.Items || [];
   courseCache = null;
+  loadEfPrefs();
   paintRail();
   wsConnect();
   $("#login").hidden = true; $("#app").hidden = false;

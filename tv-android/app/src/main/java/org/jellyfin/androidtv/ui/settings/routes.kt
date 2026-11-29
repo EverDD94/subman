@@ -99,6 +99,7 @@ object Routes {
 	const val PLAYBACK_NEXT_UP = "/playback/next-up"
 	const val PLAYBACK_NEXT_UP_BEHAVIOR = "/playback/next-up/behavior"
 	const val PLAYBACK_INACTIVITY_PROMPT = "/playback/inactivity-prompt"
+	const val PLAYBACK_EF_LANGUAGE = "/playback/ef-language/{which}"
 	const val PLAYBACK_PREROLLS = "/playback/prerolls"
 	const val PLAYBACK_MEDIA_SEGMENTS = "/playback/media-segments"
 	const val PLAYBACK_MEDIA_SEGMENT = "/playback/media-segments/{segmentType}"
@@ -238,6 +239,9 @@ val routes = mapOf<String, RouteComposable>(
 	},
 	Routes.PLAYBACK_NEXT_UP_BEHAVIOR to {
 		SettingsPlaybackNextUpBehaviorScreen()
+	},
+	Routes.PLAYBACK_EF_LANGUAGE to { context ->
+		org.jellyfin.androidtv.ui.settings.screen.playback.SettingsEfLanguageScreen(which = context.parameters["which"] ?: "audio1")
 	},
 	Routes.PLAYBACK_INACTIVITY_PROMPT to {
 		SettingsPlaybackInactivityPromptScreen()

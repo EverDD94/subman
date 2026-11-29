@@ -238,6 +238,15 @@ namespace session
                     session.user.Update("Configuration", tmpConfig)
                 end if
 
+                ' Everflix: favourite audio/subtitle languages, shared with Google TV and the web
+                for each k in ["audio1", "audio2", "subs", "audioOriginal"]
+                    v = jsonResponse.CustomPrefs["everflix-" + k]
+                    if isValidAndNotEmpty(v)
+                        session.user.settings.Save("ef." + k, v)
+                        set_user_setting("ef." + k, v)
+                    end if
+                end for
+
                 session.user.SaveUserGuideSettings(jsonResponse.CustomPrefs)
                 session.user.SaveUserHomeSections(jsonResponse.CustomPrefs)
             else

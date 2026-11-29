@@ -62,6 +62,7 @@ def norm_link(text: str) -> str:
 
 _ABS = re.compile(r"\b(?:cap(?:itulo|ítulo)?|ep(?:isodio|isode)?|e|#)\s*\.?\s*(\d{1,4})\b", re.I)
 _BARE = re.compile(r"(?:^|\s)-?\s*(\d{1,4})(?=\s|\[|\(|$)")
+_ONE_DIGIT = re.compile(r"\b(\d{1,2})x(\d)\b")
 _SXE = re.compile(r"\bS\d{1,2}\s*E\d{1,3}\b|\b\d{1,2}x\d{1,3}\b", re.I)
 
 
@@ -100,8 +101,9 @@ def describe(name: str, text: str = "") -> dict:
         part = "Debate" if m.group(2).lower().startswith("deb") else "Gala" if m.group(2).lower() == "gala" else "Capitulo"
         out.update(season=int(m.group(1)), episode=int(m.group(3)), part=part, label=f"{part} {int(m.group(3))}")
     ep = None if m else episode_numbers(Path(name)) if name else None
-    if ep is None and text:
-        ep = episode_numbers(Path(text.splitlines()[0] + ".mkv"))
+    if ep is None and text:  # «La que se avecina 17x4 / Capítulo Nuevo»: sin «/» (Path lo corta) y 17x4 → 17x04
+        first = _ONE_DIGIT.sub(r"\1x0\2", text.splitlines()[0].replace("/", " ").replace("\\", " "))
+        ep = episode_numbers(Path(first + ".mkv"))
     if ep:
         out["season"], out["episode"] = ep[0], ep[1]
     y = re.findall(r"(?<!\d)(19[3-9]\d|20[0-4]\d)(?!\d)", hay)

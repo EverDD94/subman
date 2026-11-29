@@ -1,5 +1,7 @@
 package org.jellyfin.androidtv.ui.itemhandling
 
+import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.SortOrder
 import java.util.UUID
 import org.jellyfin.androidtv.preference.UserPreferences
 import org.koin.java.KoinJavaComponent
@@ -81,10 +83,35 @@ fun ItemRowAdapter.retrieveResumeItems(api: ApiClient, query: GetResumeItemsRequ
 				api.itemsApi.getResumeItems(query).content
 			}
 
+			// Everflix: what's already finished doesn't come back (near the end, or a later episode of the series was watched)
+			val played = withContext(Dispatchers.IO) {
+				runCatching {
+					api.itemsApi.getItems(
+						recursive = true,
+						includeItemTypes = setOf(BaseItemKind.EPISODE),
+						isPlayed = true,
+						sortBy = setOf(ItemSortBy.DATE_PLAYED),
+						sortOrder = setOf(SortOrder.DESCENDING),
+						limit = 80,
+						enableTotalRecordCount = false,
+					).content.items
+				}.getOrDefault(emptyList())
+			}
+			val newest = mutableMapOf<UUID, java.time.LocalDateTime>()
+			for (p in played) {
+				val sid = p.seriesId ?: continue
+				val d = p.userData?.lastPlayedDate ?: continue
+				if (sid !in newest) newest[sid] = d
+			}
+			val finished = response.items.filter {
+				val u = it.userData
+				val late = it.seriesId?.let { sid -> newest[sid] }
+				!((u?.playedPercentage ?: 0.0) >= 85.0 || (late != null && u?.lastPlayedDate != null && late.isAfter(u.lastPlayedDate)))
+			}
 			// Everflix: one episode per series (the most recent one), unless turned off in Ajustes
 			val latestOnly = KoinJavaComponent.get<UserPreferences>(UserPreferences::class.java)[UserPreferences.resumeLatestPerSeries]
 			val seen = mutableSetOf<UUID>()
-			val items = if (!latestOnly) response.items else response.items.filter { it.seriesId == null || seen.add(it.seriesId!!) }
+			val items = if (!latestOnly) finished else finished.filter { it.seriesId == null || seen.add(it.seriesId!!) }
 
 			setItems(
 				items = items,

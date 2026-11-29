@@ -115,7 +115,7 @@ function loadHome() as object
     if skip.count() > 0 then p.ExcludeItemIds = skip.join(",")
 
     rows = []
-    addRow(rows, "Continuar viendo", latestPerSeries(listOf(got[0])))
+    addRow(rows, "Continuar viendo", latestPerSeries(listOf(got[0]), listOf(got[4])))
     addRow(rows, "Siguiente", got[1])
     addRow(rows, "Recomendado para ti", ef.getJellyfin(`Users/${efUid()}/Items`, p))
     addRow(rows, "Lo último en tu biblioteca", got[2])
@@ -124,7 +124,24 @@ function loadHome() as object
 end function
 
 ' Keeps only the most recent half-watched episode of each series (Ajustes → Continuar viendo), on by default
-function latestPerSeries(items as object) as object
+function latestPerSeries(items as object, played as object) as object
+    ' Lo ya acabado no vuelve: casi al final (créditos) o la serie tiene un capítulo visto después
+    newest = {}
+    for each p in played
+        sid = p.LookupCI("SeriesId")
+        ud = p.LookupCI("UserData")
+        if isValid(sid) and isValid(ud) and isValid(ud.LastPlayedDate) and not newest.DoesExist(sid) then newest[sid] = ud.LastPlayedDate
+    end for
+    kept = []
+    for each it in items
+        ud = it.LookupCI("UserData")
+        sid = it.LookupCI("SeriesId")
+        drop = false
+        if isValid(ud) and isValid(ud.PlayedPercentage) and ud.PlayedPercentage >= 85 then drop = true
+        if isValid(sid) and newest.DoesExist(sid) and isValid(ud) and isValid(ud.LastPlayedDate) and newest[sid] > ud.LastPlayedDate then drop = true
+        if not drop then kept.push(it)
+    end for
+    items = kept
     v = invalid
     if isValid(m.global.session) and isValid(m.global.session.user) and isValid(m.global.session.user.settings) then v = m.global.session.user.settings["ef.resumeLatestPerSeries"]
     if isValid(v) and LCase(`${v}`) = "false" then return items

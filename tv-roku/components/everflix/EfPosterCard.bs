@@ -12,7 +12,7 @@ sub init()
     m.title.font = ef.font(ef.FONT_SEMI, 22)
     m.subtitle.font = ef.font(ef.FONT_REGULAR, 19)
     m.fallback.font = ef.font(ef.FONT_BOLD, 28)
-    m.top.scaleRotateCenter = [110, 165]
+    m.top.scaleRotateCenter = [0, 0]  ' grow right and down: growing left or up gets cut at the edge of the row
 end sub
 
 sub onContent()

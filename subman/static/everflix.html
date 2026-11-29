@@ -53,7 +53,7 @@ img{display:block}
   background:linear-gradient(90deg,rgba(11,13,18,.95),rgba(11,13,18,.0));transition:width .22s ease,background .22s}
 #rail:hover,#rail:focus-within{width:250px;background:transparent}
 #rail::before{content:"";position:absolute;inset:0 -170px 0 0;z-index:-1;pointer-events:none;opacity:0;transition:opacity .22s;
-  background:linear-gradient(90deg,#000 0%,#000 38%,rgba(0,0,0,.85) 60%,rgba(0,0,0,.45) 82%,rgba(0,0,0,0) 100%)}
+  background:linear-gradient(90deg,#000 0%,rgba(0,0,0,.95) 22%,rgba(0,0,0,.7) 45%,rgba(0,0,0,.35) 70%,rgba(0,0,0,0) 100%)}
 #rail:hover::before,#rail:focus-within::before{opacity:1}
 #rail{overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
 #rail .libs[hidden]{display:none}
@@ -591,8 +591,6 @@ function paintRail() {
   $("#rail").innerHTML = `<div class="brand"><img class="e" src="/everflix/logo-e.png" alt="Everflix"><img class="full" src="/everflix/logo-full.png" alt=""></div>
     <a href="#/buscar" data-r="buscar">${ico("search")}<span>Buscar</span></a>
     <a href="#/" data-r="">${ico("home")}<span>Inicio</span></a>
-    <a href="#/peliculas" data-r="peliculas">${ico("movie")}<span>Películas</span></a>
-    <a href="#/series" data-r="series">${ico("tv")}<span>Series</span></a>
     <a href="#/youtube" data-r="youtube">${ico("yt")}<span>4ETUBE</span></a>
     <hr class="lib">
     ${libs.length ? `<a class="lib" href="#" id="libsBtn" data-r="bibliotecas">${ico("folder")}<span>Bibliotecas</span></a>

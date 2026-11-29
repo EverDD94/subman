@@ -102,7 +102,7 @@ fun MainRail(
 			.fillMaxHeight()
 			.background(
 				Brush.horizontalGradient(
-					if (open) listOf(Color.Black, Color.Black, Color.Black.copy(alpha = 0.8f), Color.Black.copy(alpha = 0.4f), Color.Transparent)
+					if (open) listOf(Color.Black, Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.25f), Color.Transparent)
 					else listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)
 				)
 			)
@@ -142,25 +142,6 @@ fun MainRail(
 		) {
 			if (activeButton != MainToolbarActiveButton.Home) navigationRepository.navigate(Destinations.home, replace = true)
 		}
-		RailItem(
-			icon = R.drawable.ic_movie,
-			label = "Películas",
-			open = open,
-			active = activeButton == MainToolbarActiveButton.Movies,
-			modifier = target(MainToolbarActiveButton.Movies),
-		) {
-			if (activeButton != MainToolbarActiveButton.Movies) navigationRepository.navigate(Destinations.everflixAll(series = false))
-		}
-		RailItem(
-			icon = R.drawable.ic_tv,
-			label = "Series",
-			open = open,
-			active = activeButton == MainToolbarActiveButton.Series,
-			modifier = target(MainToolbarActiveButton.Series),
-		) {
-			if (activeButton != MainToolbarActiveButton.Series) navigationRepository.navigate(Destinations.everflixAll(series = true))
-		}
-
 		RailItem(
 			icon = R.drawable.ic_youtube,
 			label = "4ETUBE",

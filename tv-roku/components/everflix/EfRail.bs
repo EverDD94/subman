@@ -31,8 +31,6 @@ sub build(views as object)
     entries = [
         { key: "search", label: "Buscar", icon: "search" },
         { key: "home", label: "Inicio", icon: "home" },
-        { key: "movies", label: "Películas", icon: "movie" },
-        { key: "series", label: "Series", icon: "tv" },
         { key: "youtube", label: "4ETUBE", icon: "youtube" },
         { divider: true }
     ]
@@ -108,7 +106,7 @@ sub build(views as object)
             label.font = ef.font(ef.FONT_SEMI, 25)
             label.translation = [80, 0]
             label.height = 56
-            label.maxWidth = 190
+            label.maxWidth = 210
             label.vertAlign = "center"
             label.visible = m.top.open
             dot = g.createChild("Poster")

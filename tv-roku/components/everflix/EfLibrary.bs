@@ -172,9 +172,13 @@ sub loadMood()
     if k = "tv" then types = "Series"
     if k = "movie" then types = "Movie"
     m.loading = true
-    m.task.job = "items"
-    m.task.args = { params: { Recursive: true, IncludeItemTypes: types, Genres: moods[m.moodIdx][2], SortBy: "Random", Limit: 40 } }
-    m.task.control = "RUN"
+    ' a fresh worker per row: this is called from the previous worker's result, while it is still running,
+    ' and a running Task ignores another RUN (that is why only the first row ever came)
+    m.moodTask = CreateObject("roSGNode", "EfTask")
+    m.moodTask.observeField("result", "onMoodResult")
+    m.moodTask.job = "items"
+    m.moodTask.args = { params: { Recursive: true, IncludeItemTypes: types, Genres: moods[m.moodIdx][2], SortBy: "Random", Limit: 40 } }
+    m.moodTask.control = "RUN"
 end sub
 
 sub onMoodRow(r as object)
@@ -187,11 +191,6 @@ sub onMoodRow(r as object)
             node.appendChild(ef.itemNode(item))
         end for
         m.loaded += r.items.count()
-        ' RowList does not notice rows added to content it already shows: hand it again, keeping the place
-        focus = m.row.rowItemFocused
-        m.row.content = invalid
-        m.row.content = m.moodContent
-        if not m.firstMood and isValid(focus) and focus.count() = 2 then m.row.jumpToRowItem = focus
         if m.firstMood
             m.firstMood = false
             m.empty.visible = false
@@ -203,17 +202,18 @@ sub onMoodRow(r as object)
     loadMood()
 end sub
 
+sub onMoodResult(msg as object)
+    r = msg.getData()
+    if m.restartMoods = true
+        m.restartMoods = false
+        startMoods()
+    else
+        onMoodRow(r)
+    end if
+end sub
+
 sub onPage()
     r = m.task.result
-    if m.allMoods = true
-        if m.restartMoods = true
-            m.restartMoods = false
-            startMoods()
-        else
-            onMoodRow(r)
-        end if
-        return
-    end if
     m.loading = false
     if not isValid(r) or not isValid(r.items) then return
     m.total = r.total

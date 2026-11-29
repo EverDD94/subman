@@ -11,6 +11,7 @@ sub init()
     m.itemsGroup = m.top.findNode("items")
     m.index = 1
     m.entries = []
+    m.libsOpen = false
     m.top.focusable = true
     m.top.observeField("focusedChild", "onFocusChange")
     build([])
@@ -42,6 +43,7 @@ sub build(views as object)
         if LCase(view.LookupCI("CollectionType") ?? "") = "livetv" then tail.push(view) else ordered.push(view)
     end for
     ordered.Append(tail)
+    if ordered.count() > 0 then entries.push({ key: "libs", label: "Bibliotecas", icon: "folder" })
     for each view in ordered
         kind = LCase(view.LookupCI("CollectionType") ?? "")
         icon = "folder"
@@ -52,6 +54,9 @@ sub build(views as object)
         if kind = "boxsets" then icon = "stack"
         icon = iconFor(LCase(view.Name ?? ""), icon)
         entries.push({ key: "lib:" + view.Id, label: view.Name, icon: icon, view: view })
+    end for
+    for each mood in ef.moods()
+        entries.push({ key: "mood:" + mood[0], label: mood[1], icon: "star", mood: true })
     end for
     entries.push({ divider: true })
     entries.push({ key: "requests", label: ef.isAdmin() ? "Descargas" : "Mis peticiones", icon: "plus" })
@@ -153,7 +158,10 @@ end function
 
 function activeIndex() as integer
     for i = 0 to m.entries.count() - 1
-        if m.entries[i].key = m.top.active then return i
+        if m.entries[i].key = m.top.active
+            if isValid(m.entries[i].LookupCI("view")) then m.libsOpen = true
+            return i
+        end if
     end for
     return 1
 end function
@@ -171,7 +179,7 @@ sub onOpen()
     open = m.top.open
     if open
         m.shade.uri = "pkg:/images/everflix/rail-open.png"
-        m.shade.width = 560
+        m.shade.width = 760
         m.logo.uri = "pkg:/images/everflix/logo-full.png"
         m.logo.width = 198
         m.logo.height = 60
@@ -199,13 +207,20 @@ sub layout()
             e.node.translation = [16, y + 10]
             if open then y += 22
         else
-            show = open or not isValid(e.LookupCI("view"))
+            show = shown(e)
             e.node.visible = show
             e.node.translation = [0, y]
             if show then y += ROW_HEIGHT
         end if
     end for
 end sub
+
+' Closed, only the main entries show; open, the libraries stay inside «Bibliotecas» until it is pressed
+function shown(e as object) as boolean
+    if isValid(e.LookupCI("view")) then return m.top.open and m.libsOpen
+    if e.key = "libs" or e.LookupCI("mood") = true then return m.top.open
+    return true
+end function
 
 sub paint()
     if not isValid(m.entries) then return
@@ -238,14 +253,28 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if key = "up"
-        if m.index > 0 then m.index--
+        i = m.index - 1
+        while i >= 0 and not shown(m.entries[i])
+            i--
+        end while
+        if i >= 0 then m.index = i
         paint()
         return true
     else if key = "down"
-        if m.index < m.entries.count() - 1 then m.index++
+        i = m.index + 1
+        while i < m.entries.count() and not shown(m.entries[i])
+            i++
+        end while
+        if i < m.entries.count() then m.index = i
         paint()
         return true
     else if key = "OK"
+        if m.entries[m.index].key = "libs"
+            m.libsOpen = not m.libsOpen
+            layout()
+            paint()
+            return true
+        end if
         m.top.selected = m.entries[m.index].key
         return true
     else if key = "right" or key = "back"

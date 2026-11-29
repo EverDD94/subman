@@ -34,6 +34,7 @@ sub init()
     m.title = ""
     m.types = ""
     m.parentId = invalid
+    m.genres = invalid
     m.items = []
     m.content = invalid
 end sub
@@ -49,6 +50,17 @@ sub onSetup()
         m.title = "Películas"
         m.types = "Movie"
         m.rail.active = "movies"
+        loadMore()
+    else if s.kind = "mood"
+        moods = ef.moods()
+        mood = moods[0]
+        for each x in moods
+            if x[0] = s.mood then mood = x
+        end for
+        m.title = mood[1]
+        m.types = "Movie,Series"
+        m.genres = mood[2]
+        m.rail.active = "mood:" + mood[0]
         loadMore()
     else
         m.parentId = s.libraryId
@@ -91,6 +103,7 @@ sub loadMore()
         Limit: PAGE_SIZE
     }
     if isValid(m.parentId) then params.ParentId = m.parentId
+    if isValid(m.genres) then params.Genres = m.genres
     m.task.job = "items"
     m.task.args = { params: params }
     m.task.control = "RUN"

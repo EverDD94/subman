@@ -79,6 +79,7 @@ fun MainRail(
 	activeButton: MainToolbarActiveButton = MainToolbarActiveButton.None,
 	modifier: Modifier = Modifier,
 	activeLibrary: UUID? = null,
+	activeMood: String? = null,
 ) {
 	val navigationRepository = koinInject<NavigationRepository>()
 	val userRepository = koinInject<UserRepository>()
@@ -89,6 +90,8 @@ fun MainRail(
 	val views by remember { userViewsRepository.views }.collectAsState(emptyList())
 
 	var open by remember { mutableStateOf(false) }
+	// The libraries stay folded inside «Bibliotecas» until it is pressed (open already when one of them is showing)
+	var libsOpen by remember { mutableStateOf(activeLibrary != null) }
 	val width by animateDpAsState(if (open) RailOpen else RailClosed, label = "railWidth")
 	val activeRequester = remember { FocusRequester() }
 
@@ -99,7 +102,7 @@ fun MainRail(
 			.fillMaxHeight()
 			.background(
 				Brush.horizontalGradient(
-					if (open) listOf(Color.Black, Color.Black.copy(alpha = 0.85f), Color.Transparent)
+					if (open) listOf(Color.Black, Color.Black, Color.Black.copy(alpha = 0.8f), Color.Black.copy(alpha = 0.4f), Color.Transparent)
 					else listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)
 				)
 			)
@@ -118,7 +121,7 @@ fun MainRail(
 				.aspectRatio(if (open) LOGO_RATIO else 858f / 1124f),
 		)
 
-		val focusTarget = if (activeLibrary != null) null else if (activeButton == MainToolbarActiveButton.None) MainToolbarActiveButton.Home else activeButton
+		val focusTarget = if (activeLibrary != null || activeMood != null) null else if (activeButton == MainToolbarActiveButton.None) MainToolbarActiveButton.Home else activeButton
 		fun target(button: MainToolbarActiveButton) = if (button == focusTarget) Modifier.focusRequester(activeRequester) else Modifier
 
 		RailItem(
@@ -170,9 +173,15 @@ fun MainRail(
 
 		if (open) Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().height(1.dp).background(RailInk.copy(alpha = 0.15f)))
 
-		// Closed, the libraries would only repeat the movie and series icons above
+		// Closed, only the main entries show; open, the libraries fold inside «Bibliotecas» and the moods follow
 		// Live TV is hardly used: always last
-		if (open) views.sortedBy { it.collectionType == CollectionType.LIVETV }.forEach { view ->
+		if (open && views.isNotEmpty()) RailItem(
+			icon = R.drawable.ic_folder,
+			label = "Bibliotecas",
+			open = open,
+			active = false,
+		) { libsOpen = !libsOpen }
+		if (open && libsOpen) views.sortedBy { it.collectionType == CollectionType.LIVETV }.forEach { view ->
 			val isActive = view.id == activeLibrary
 			RailItem(
 				icon = libraryIcon(view.name.orEmpty(), view.collectionType),
@@ -182,6 +191,18 @@ fun MainRail(
 				modifier = if (isActive) Modifier.focusRequester(activeRequester) else Modifier,
 			) {
 				if (!isActive) navigationRepository.navigate(Destinations.everflixLibrary(view))
+			}
+		}
+		if (open) org.jellyfin.androidtv.ui.everflix.EVERFLIX_MOODS.forEach { (key, name) ->
+			val isActive = key == activeMood
+			RailItem(
+				icon = R.drawable.ic_star,
+				label = name,
+				open = open,
+				active = isActive,
+				modifier = if (isActive) Modifier.focusRequester(activeRequester) else Modifier,
+			) {
+				if (!isActive) navigationRepository.navigate(Destinations.everflixMood(key))
 			}
 		}
 

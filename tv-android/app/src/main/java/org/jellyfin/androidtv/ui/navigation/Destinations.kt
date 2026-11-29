@@ -38,6 +38,10 @@ object Destinations {
 	}
 
 	// Browsing
+	fun everflixMood(key: String) = fragmentDestination<org.jellyfin.androidtv.ui.everflix.LibraryFragment> {
+		putString(org.jellyfin.androidtv.ui.everflix.EXTRA_MOOD, key)
+	}
+
 	// TODO only pass item id instead of complete JSON to browsing destinations
 	fun libraryBrowser(item: BaseItemDto, includeType: String? = null) =
 		fragmentDestination<BrowseGridFragment> {

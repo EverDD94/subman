@@ -70,7 +70,7 @@ class UserPreferences(context: Context) : SharedPreferenceStore(
 		 * Next up timeout before playing next item
 		 * Stored in milliseconds
 		 */
-		var nextUpTimeout = intPreference("next_up_timeout", 1000 * 7)
+		var nextUpTimeout = intPreference("next_up_timeout", 1000 * 3)
 
 		/**
 		 * Duration in seconds to subtract from resume time

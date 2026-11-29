@@ -157,7 +157,8 @@ fun NextUpOverlay(
 	val userPreferences = koinInject<UserPreferences>()
 	val confirmTimer = remember { Animatable(0f) }
 	LaunchedEffect(item) {
-		val durationMillis = userPreferences[UserPreferences.nextUpTimeout]
+		// Everflix: siempre 3 s y arranca solo el siguiente capítulo
+		val durationMillis = 3000
 		if (durationMillis == NEXTUP_TIMER_DISABLED) {
 			// Make sure to cancel any running timer
 			confirmTimer.snapTo(0f)

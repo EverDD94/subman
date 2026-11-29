@@ -2009,7 +2009,7 @@ class App:
         self._dl_one(cfg, dl, row)
         after = dl.get(row["id"]) or {}
         if after.get("state") == "no-esta" and after["state"] != before:  # sólo la primera vez, no a diario
-            self._notify(cfg, f"❌ {self._dl_label(after)}\n\n{after.get('detail') or ''}\nLo vuelvo a mirar mañana.")
+            self._notify(cfg, f"❌ {self._dl_label(after)}\n\n{after.get('detail') or ''}\nLa sigo buscando sola cada 4 horas y en cuanto aparezca se descarga.")
             self._tell_friends_missing(after)
         return 5
 
@@ -2062,6 +2062,25 @@ class App:
             return "Phono no tiene temporadas para descargar"
         if row["season"] is None:  # una fila por temporada (sin las que ya tienes o ya se están pidiendo)
             missing = sorted(set(seasons) - dl.seasons_in(row["tmdb"]))
+            if not missing:
+                # Puede que las temporadas «ya pedidas» sean filas viejas (terminadas o atascadas) sin capítulos en
+                # la biblioteca: antes se cancelaba y la serie desaparecía de Descargas (pasó con «12 12 12»).
+                # Sólo cuentan las que se están bajando ahora o las que de verdad tienes.
+                busy = {r[0] for r in dl.db.execute(
+                    "SELECT season FROM downloads WHERE kind='tv' AND tmdb=? AND season IS NOT NULL AND id!=? "
+                    "AND state IN ('cola','buscando','pidiendo','descargando','manual') AND COALESCE(how,'')!='audio-es'",
+                    (row["tmdb"], rid))}
+                try:
+                    owned = {downloads.episode_numbers(f)[0] for f in self._dl_owned_files(dl, row, db)
+                             if downloads.episode_numbers(f)}
+                except Exception:
+                    owned = set()
+                missing = sorted(set(seasons) - busy - owned)
+                for n in missing:  # las filas viejas de esas temporadas se quitan para no duplicar
+                    dl.db.execute("DELETE FROM downloads WHERE kind='tv' AND tmdb=? AND season=? AND id!=? "
+                                  "AND state NOT IN ('cola','buscando','pidiendo','descargando','manual')",
+                                  (row["tmdb"], n, rid))
+                dl.db.commit()
             if not missing:
                 dl.set(rid, state="cancelado", detail="ya tienes o estás pidiendo todas las temporadas")
                 return "ya tienes o estás pidiendo todas las temporadas"
@@ -2319,7 +2338,7 @@ class App:
                     if not src:
                         why = ("no lo encuentro en el canal que elegiste" if choice.get("channel")
                                else f"{got}; tampoco está en tus canales")
-                        dl.set(rid, state="no-esta", detail=f"{why}. Se vuelve a mirar mañana",
+                        dl.set(rid, state="no-esta", detail=f"{why}. Se vuelve a mirar sola cada 4 horas",
                                retry=time.time() + downloads.RETRY_MISSING)
                         return
             if src:

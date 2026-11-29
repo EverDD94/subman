@@ -32,7 +32,7 @@ from .tmdb import TMDb
 
 log = logging.getLogger(__name__)
 ACTIVE = ("buscando", "pidiendo", "manual", "descargando")
-RETRY_MISSING = 24 * 3600
+RETRY_MISSING = 4 * 3600  # lo que aún no está se vuelve a buscar solo, varias veces al día
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS downloads (

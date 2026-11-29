@@ -553,7 +553,9 @@ def apply(lib: Library, g: dict, ids: set[int], roots: list[str], how: str = "ma
                 raise ValueError(f"{e['name']}: ya no está donde estaba")
             mkdir(dest.parent)
             for p in _companions(video):
-                to = dest.parent / (dest.stem + p.name[len(video.stem):])
+                tail = re.sub(r"^\.(?:spa|esp|spanish|español|espanol|cas|castellano)(?=\.(?:forced\.)?(?:srt|ass|ssa|vtt|sub)$)",
+                              ".es", p.name[len(video.stem):], flags=re.I)  # «.spa.srt» → «.es.srt»
+                to = dest.parent / (dest.stem + tail)
                 if to == p:
                     continue
                 if to.exists():

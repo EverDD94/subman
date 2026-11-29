@@ -995,9 +995,40 @@ class Discover:
             Discover._home_cache[self.language] = (time.time(), rows)
         idx = self.owned_index()
         keep = ("kind", "tmdb", "title", "year", "poster", "backdrop", "overview", "genres", "vote")
-        return [{"id": r["id"], "title": r["title"],
-                 "items": [{k: c.get(k) for k in keep} | {"have": self.in_library(c, idx)} for c in r["items"]]}
-                for r in rows if r["items"]]
+        out = []
+        for r in rows:
+            # lo que ya está en la biblioteca no se vuelve a ofrecer, salvo una serie con temporada nueva
+            items = [{k: c.get(k) for k in keep} | {"have": False} for c in r["items"]
+                     if not self.in_library(c, idx) or self._new_season(c)]
+            if items:
+                out.append({"id": r["id"], "title": r["title"], "items": items})
+        return out
+
+    _seasons_cache: dict = {}
+
+    def _new_season(self, c: dict) -> bool:
+        """¿La serie (que ya está en la biblioteca) tiene una temporada estrenada hace poco que aún no está en el disco?"""
+        if c.get("kind") != "tv":
+            return False
+        import time
+        hit = Discover._seasons_cache.get(c["tmdb"])
+        if not hit or time.time() - hit[0] > 6 * 3600:
+            try:
+                d = self.api._get(f"/tv/{c['tmdb']}")
+                last = d.get("last_episode_to_air") or {}
+                hit = (time.time(), int(last.get("season_number") or 0), last.get("air_date") or "")
+            except Exception:
+                hit = (time.time(), 0, "")
+            Discover._seasons_cache[c["tmdb"]] = hit
+        _, season, aired = hit
+        if not season or not aired or aired < (date.today() - timedelta(days=180)).isoformat():
+            return False
+        names = {_norm(c["title"]), _norm(c.get("original", ""))} - {""}
+        have = 0
+        for m in self.db.execute("SELECT title, MAX(season) s FROM media WHERE kind='episode' GROUP BY title"):
+            if _norm(m["title"]) in names:
+                have = max(have, m["s"] or 0)
+        return season > have
 
     def stats(self) -> dict:
         rows = self.db.execute("SELECT rating, COUNT(*) n FROM discover WHERE rating IS NOT NULL GROUP BY rating")

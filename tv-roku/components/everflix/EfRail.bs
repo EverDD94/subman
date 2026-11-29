@@ -56,7 +56,7 @@ sub build(views as object)
         entries.push({ key: "lib:" + view.Id, label: view.Name, icon: icon, view: view })
     end for
     for each mood in ef.moods()
-        entries.push({ key: "mood:" + mood[0], label: mood[1], icon: "star", mood: true })
+        entries.push({ key: "mood:" + mood[0], label: mood[1], icon: "mood-" + mood[0], mood: true })
     end for
     entries.push({ divider: true })
     entries.push({ key: "requests", label: ef.isAdmin() ? "Descargas" : "Mis peticiones", icon: "plus" })

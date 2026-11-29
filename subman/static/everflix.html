@@ -364,6 +364,25 @@ main{margin-left:var(--rail);min-height:100vh;position:relative}
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const ICO = {
+  m_reir: '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 14c1 2 2.3 3 4 3s3-1 4-3M9 9.5v.5M15 9.5v.5"/>',
+  m_accion: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  m_miedo: '<path d="M5 21V10a7 7 0 0 1 14 0v11l-2.3-2-2.3 2-2.4-2-2.4 2-2.3-2zM9.5 10v1M14.5 10v1"/>',
+  m_aventura: '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M15.5 8.5l-2 5-5 2 2-5z"/>',
+  m_futuro: '<path d="M12 2c3 2 4.5 5.5 4 10l-2 3h-4l-2-3c-.5-4.5 1-8 4-10zM8 12l-3 3v3l3-1.5M16 12l3 3v3l-3-1.5M12 7.5v.5M10.5 18.5 12 22l1.5-3.5"/>',
+  m_magia: '<path d="M3 21 14 10M17 2v4M15 4h4M20 9v4M18 11h4M10 3v2M9 4h2"/>',
+  m_intriga: '<path d="M3 10.5a7 7 0 1 0 14 0a7 7 0 1 0-14 0M15.5 15.5 21 21M8.5 8.5a1.7 1.7 0 1 1 2.4 1.6c-.6.3-.9.7-.9 1.3M10 13.6v.1"/>',
+  m_crimen: '<path d="M3 15.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M14 15.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M6.5 12V8a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v4"/>',
+  m_nervios: '<path d="M2 12h4l2-5 4 10 2-5h8"/>',
+  m_amor: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  m_llorar: '<path d="M12 3c3.5 4.5 6 7.8 6 11a6 6 0 0 1-12 0c0-3.2 2.5-6.5 6-11z"/>',
+  m_pensar: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  m_dibujos: '<path d="M12 3a6 6 0 0 0-6 6c0 4 3.5 7 6 7s6-3 6-7a6 6 0 0 0-6-6zM12 16l-1 2h2zM12 18c0 1.5-1 2-1 3.5"/>',
+  m_familia: '<path d="M6 7.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M14 7.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 20v-3a4 4 0 0 1 8 0v3M12 20v-3a4 4 0 0 1 8 0v3"/>',
+  m_historia: '<path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9"/>',
+  m_guerra: '<path d="M12 3l8 3v6c0 4.5-3.5 8-8 9-4.5-1-8-4.5-8-9V6z"/>',
+  m_oeste: '<path d="M2 16c3 2 17 2 20 0M6 16c0-3 .5-8 2.5-9 1.2-.6 2.3.5 3.5.5s2.3-1.1 3.5-.5c2 1 2.5 6 2.5 9"/>',
+  m_musica: '<path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0M20 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0"/>',
+  m_real: '<path d="M3 7h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM16 10.5l6-3.5v10l-6-3.5"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   movie: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 12h18M3 7.5h4M3 16.5h4M17 7.5h4M17 16.5h4"/>',
@@ -575,7 +594,7 @@ function paintRail() {
     <hr class="lib">
     ${libs.length ? `<a class="lib" href="#" id="libsBtn" data-r="bibliotecas">${ico("folder")}<span>Bibliotecas</span></a>
     <div class="libs" id="libsBox" ${railLibsOpen ? "" : "hidden"}>${libs.map(v => `<a class="lib" href="#/lib/${v.Id}" data-r="lib/${v.Id}">${ico(libIcon(v))}<span>${esc(v.Name)}</span></a>`).join("")}</div>` : ""}
-    ${MOODS.map(([k, n]) => `<a class="lib mood" href="#/clas/${k}" data-r="clas/${k}">${ico("star")}<span>${n}</span></a>`).join("")}
+    ${MOODS.map(([k, n]) => `<a class="lib mood" href="#/clas/${k}" data-r="clas/${k}">${ico("m_" + k)}<span>${n}</span></a>`).join("")}
     <hr>
     <a href="#/peticiones" data-r="peticiones">${ico("plus")}<span>${ADMIN ? "Descargas" : "Mis peticiones"}</span></a>
     <div class="grow"></div>

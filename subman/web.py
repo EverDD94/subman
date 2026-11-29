@@ -2725,39 +2725,70 @@ class App:
             time.sleep(6 * 3600)
 
     def skip_for(self, item_id: str) -> dict:
-        """Intro y créditos de un capítulo de Jellyfin: lo de Videotecario o, si no hay, lo de Intro Skipper."""
+        """Intro y créditos de un capítulo de Jellyfin. Orden: lo corregido a mano, Intro Skipper y, si falta, lo de Videotecario."""
         cfg = self.cfg()
         jf = cfg.get("jellyfin", {})
         if not (jf.get("url") and jf.get("api_key")):
             return {"ok": False, "error": "falta Jellyfin en Ajustes"}
         base, hdr = jf["url"].rstrip("/"), {"X-Emby-Token": jf["api_key"]}
         out = {"ok": True, "intro": None, "credits": None}
+        row = None
         try:
             it = (jellyfin._items(base, jf["api_key"], {"Ids": item_id, "Fields": "Path"}) or [{}])[0]
             name = os.path.basename(it.get("Path") or "")
-            row = None
             if name:
                 row = self._skips(cfg).db.execute("SELECT * FROM skipseg WHERE path LIKE ? ORDER BY manual DESC LIMIT 1",
                                                    ("%" + name,)).fetchone()
-            if row:
-                row = dict(row)
-                if row["intro_end"]:
-                    out["intro"] = [row["intro_start"] or 0, row["intro_end"]]
-                if row["credits_start"]:
-                    out["credits"] = [row["credits_start"], row["credits_end"] or row["duration"]]
-                out["source"] = "manual" if row["manual"] else row["source"]
+                row = dict(row) if row else None
         except Exception as e:
             log.info("saltar intro: %s", e)
+
+        def ours(src):
+            if row["intro_end"] and not out["intro"]:
+                out["intro"] = [row["intro_start"] or 0, row["intro_end"]]
+            if row["credits_start"] and not out["credits"]:
+                out["credits"] = [row["credits_start"], row["credits_end"] or row["duration"]]
+            out.setdefault("source", src)
+
+        if row and row["manual"]:
+            ours("manual")
         if not out["intro"] or not out["credits"]:
-            try:  # lo que tenga Jellyfin (Intro Skipper)
+            try:  # Intro Skipper (segmentos de Jellyfin)
                 r = requests.get(f"{base}/MediaSegments/{item_id}", headers=hdr, timeout=10).json()
                 for seg in r.get("Items") or []:
                     k = {"Intro": "intro", "Outro": "credits"}.get(seg.get("Type"))
                     if k and not out[k]:
                         out[k] = [seg["StartTicks"] / 1e7, seg["EndTicks"] / 1e7]
+                        out.setdefault("source", "intro-skipper")
             except Exception:
                 pass
+        if row and not row["manual"] and (not out["intro"] or not out["credits"]):
+            ours(row["source"])
         return out
+
+    def skip_redo_all(self) -> dict:
+        """Vuelve a buscar intro y créditos en todas las series, despacio (lo corregido a mano se respeta)."""
+        if getattr(self, "_skip_redo", None) and self._skip_redo.is_alive():
+            return {"ok": True, "running": True}
+        sk = self._skips()
+        seasons: dict[str, list[Path]] = {}
+        for (p,) in sk.db.execute("SELECT path FROM media WHERE kind!='movie'"):
+            if os.path.exists(p):
+                seasons.setdefault(os.path.dirname(p), []).append(Path(p))
+
+        def go():
+            sk2 = self._skips()
+            for files in seasons.values():
+                if len(files) < 2:
+                    continue
+                try:
+                    sk2.analyze_season(files, True)
+                except Exception as e:
+                    log.warning("saltar intro: %s", e)
+            log.info("saltar intro: revisión completa terminada (%d temporadas)", len(seasons))
+        self._skip_redo = threading.Thread(target=go, name="saltar-intro-todo", daemon=True)
+        self._skip_redo.start()
+        return {"ok": True, "seasons": len(seasons)}
 
     def skip_list(self, tmdb: str) -> dict:
         """Los capítulos de una serie (por su [tmdbid-N]) con su intro y créditos."""
@@ -2955,6 +2986,7 @@ def make_handler(app: App):
         "/api/follow/set": lambda b: app.follow_set(b),
         "/api/audio-es": lambda b: app.audio_es(b),
         "/api/skip/set": lambda b: app.skip_set(b),
+        "/api/skip/redo_all": lambda b: app.skip_redo_all(),
         "/api/downloads/options": lambda b: app.downloads_options(b),
         "/api/downloads/replace": lambda b: app.downloads_replace(b),
         "/api/downloads/cancel": lambda b: app.downloads_cancel(int(b["id"])),

@@ -153,6 +153,19 @@ def common(a: np.ndarray, b: np.ndarray, min_len: float, max_len: float) -> tupl
     return best
 
 
+def agree(hits: list, need: int = 2, tol: float = 4.0) -> tuple[float, float] | None:
+    """De los tramos hallados contra otros capítulos, el que más coinciden (inicio y fin a menos de tol s).
+    Si no coinciden al menos need, mejor no marcar nada que saltar mal."""
+    best = None
+    for h in hits:
+        grp = [x for x in hits if abs(x[0] - h[0]) <= tol and abs(x[1] - h[1]) <= tol]
+        if len(grp) >= need and (not best or len(grp) > len(best)):
+            best = grp
+    if not best:
+        return None
+    return float(np.median([x[0] for x in best])), float(np.median([x[1] for x in best]))
+
+
 class Skips:
     def __init__(self, db):
         self.db = db
@@ -201,17 +214,14 @@ class Skips:
         found = {f: dict(info[f]["ch"]) for f in info}
         names = list(info)
         for i, f in enumerate(names):
-            others = [names[k] for k in (i + 1, i - 1, i + 2, i - 2) if 0 <= k < len(names)]
+            # se compara con hasta 6 capítulos de la temporada; hace falta que al menos 2 coincidan en el mismo sitio
+            near = sorted((k for k in range(len(names)) if k != i), key=lambda k: abs(k - i))[:6]
+            others = [names[k] for k in near]
             for part, key, lim in (("intro", "head", INTRO_LEN), ("credits", "tail", CRED_LEN)):
                 if part in found[f] or key not in info[f]:
                     continue
-                best = None
-                for g in others:
-                    if key not in info[g]:
-                        continue
-                    m = common(info[f][key], info[g][key], *lim)
-                    if m and (not best or m[1] - m[0] > best[1] - best[0]):
-                        best = m
+                hits = [m for g in others if key in info[g] for m in [common(info[f][key], info[g][key], *lim)] if m]
+                best = agree(hits, need=1 if len(others) == 1 else 2)
                 if best:
                     off = info[f].get("t0", 0) if part == "credits" else 0
                     s, e = best[0] + off, best[1] + off

@@ -114,7 +114,7 @@ class MediaSegmentRepositoryImpl(
 				).content.items
 			}
 		}.getOrDefault(emptyList())
-		// Intro and credits marked by Videotecario replace Intro Skipper's (they are more reliable)
+		// Videotecario already merges: manual fixes, then Intro Skipper, then its own detection
 		val ours = runCatching { Videotecario(api.baseUrl, api.accessToken).skips(item.id.toString()) }.getOrDefault(emptyMap())
 		if (ours.isEmpty()) return jellyfin
 		fun seg(type: MediaSegmentType, range: Pair<Double, Double>) = MediaSegmentDto(

@@ -1612,10 +1612,22 @@ function showNext() {
   box.onclick = e => { const a = e.target.closest("[data-a]"); if (!a) return; box.remove(); if (a.dataset.a === "go") playNext(); };
   $("#player").appendChild(box);
 }
+// como en la tele: al acabar el capítulo, cuenta atrás de 3 s y el siguiente empieza solo (Cerrar lo cancela)
+function countdownNext() {
+  document.querySelectorAll("#player .pl-next").forEach(b => b.remove());
+  const n = P.next, box = document.createElement("div");
+  let left = 3;
+  box.className = "pl-next";
+  box.innerHTML = `<img src="${esc(thumbOf(n, 400))}" alt=""><div class="t"><span>Siguiente capítulo en <b class="cd">${left}</b> s</span><b>${epCode(n)} · ${esc(n.Name)}</b>
+    <div class="acts" style="margin-top:10px"><button class="btn pri" data-a="go">${ico("play")}Ver ahora</button><button class="btn" data-a="no">Cerrar</button></div></div>`;
+  const t = setInterval(() => { left--; if (left <= 0) { clearInterval(t); box.remove(); playNext(); } else box.querySelector(".cd").textContent = left; }, 1000);
+  box.onclick = e => { const a = e.target.closest("[data-a]"); if (!a) return; clearInterval(t); box.remove(); if (a.dataset.a === "go") playNext(); };
+  $("#player").appendChild(box);
+}
 function playNext() { if (!P || !P.next) return toast("No hay siguiente capítulo"); const id = P.next.Id; report("Stopped"); location.replace(`#/ver/${id}`); }
 async function ended() {
   report("Stopped");
-  if (P.next) return playNext();
+  if (P.next) return countdownNext();
   // al terminar una película: calificar (como en la tele), sólo el administrador
   const it = P.item, tmdb = (it.ProviderIds || {}).Tmdb;
   if (ADMIN && it.Type === "Movie" && tmdb) {

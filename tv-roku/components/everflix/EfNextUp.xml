@@ -14,7 +14,7 @@
     <!-- the next episode (Jellyfin JSON) -->
     <field id="item" type="assocarray" onChange="onItem" />
     <field id="stillWatching" type="boolean" value="false" />
-    <field id="seconds" type="integer" value="10" />
+    <field id="seconds" type="integer" value="3" />
     <!-- "next", "cancel" (or "next-auto" when the countdown ran out) -->
     <field id="result" type="string" alwaysNotify="true" />
   </interface>

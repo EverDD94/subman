@@ -92,6 +92,7 @@ class HomeFragmentHelper(
 		startIndex: Int? = null,
 		genres: Collection<String>? = null,
 		ratedOnly: Boolean = false,
+		minRating: Double? = null,
 	): HomeFragmentRow {
 		val query = GetItemsRequest(
 			recursive = true,
@@ -101,7 +102,7 @@ class HomeFragmentHelper(
 			startIndex = startIndex,
 			genres = genres,
 			// Courses and home videos have no rating: they never get recommended
-			minCommunityRating = if (ratedOnly) 0.1 else null,
+			minCommunityRating = minRating ?: if (ratedOnly) 0.1 else null,
 			sortBy = setOf(sortBy),
 			sortOrder = setOf(SortOrder.DESCENDING),
 			fields = ItemRepository.browseFields,

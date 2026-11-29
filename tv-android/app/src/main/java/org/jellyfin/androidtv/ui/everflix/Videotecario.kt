@@ -177,6 +177,9 @@ class Videotecario(jellyfinUrl: String?, private val token: String?) {
 	}
 
 	/** Sends the request for approval (or, for the admin, straight to downloads). Returns null when it worked, or the message to show. */
+	/** True when the last [ask] went straight to downloads (admin or a user set to "descarga sin pedir"). */
+	@Volatile var lastAskDownloading = false
+
 	suspend fun ask(title: DiscoverTitle): String? = withContext(Dispatchers.IO) {
 		val base = base ?: return@withContext "No encuentro Videotecario"
 		runCatching {
@@ -192,6 +195,7 @@ class Videotecario(jellyfinUrl: String?, private val token: String?) {
 			}
 			val body = request(URL("$base/api/pedir/ask"), payload) ?: return@runCatching "Videotecario no responde"
 			val root = Json.parseToJsonElement(body).jsonObject
+			lastAskDownloading = root["downloading"]?.jsonPrimitive?.booleanOrNull == true
 			if (root["ok"]?.jsonPrimitive?.booleanOrNull == true) null
 			else root["error"]?.jsonPrimitive?.content ?: "No se pudo pedir"
 		}.getOrElse { "Videotecario no responde" }

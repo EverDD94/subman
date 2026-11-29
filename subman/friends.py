@@ -38,6 +38,9 @@ def _hdr(value: str) -> dict:
     return {"Authorization": value, "X-Emby-Authorization": value}
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS friend_trusted (  -- usuarios cuyas peticiones se aprueban solas
+    user_id TEXT PRIMARY KEY
+);
 CREATE TABLE IF NOT EXISTS friend_requests (
     kind TEXT NOT NULL,            -- movie | tv
     tmdb INTEGER NOT NULL,
@@ -250,6 +253,16 @@ class Friends:
         self.db.execute("""UPDATE friend_requests SET state='aceptada', decided=? WHERE kind=? AND tmdb=? AND user_id=?
                            AND state='pendiente' AND EXISTS (SELECT 1 FROM friend_requests WHERE kind=? AND tmdb=?
                            AND state='aceptada')""", (time.time(), kind, tid, user["id"], kind, tid))
+        self.db.commit()
+
+    def trusted(self) -> set[str]:
+        return {r[0] for r in self.db.execute("SELECT user_id FROM friend_trusted")}
+
+    def set_trusted(self, user_id: str, on: bool) -> None:
+        if on:
+            self.db.execute("INSERT OR IGNORE INTO friend_trusted (user_id) VALUES (?)", (user_id,))
+        else:
+            self.db.execute("DELETE FROM friend_trusted WHERE user_id=?", (user_id,))
         self.db.commit()
 
     def cancel(self, user: dict, kind: str, tid: int) -> None:

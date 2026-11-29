@@ -881,7 +881,7 @@ async function openSuggestion(s) {
       sheet.remove();
       if (!r.ok) return toast(r.error || "No se pudo");
       s.asked = "pendiente";
-      toast(ADMIN ? `A descargar: ${s.title}. Aparecerá sola en tu biblioteca.` : `Pedido enviado: ${s.title}. Se descargará cuando se apruebe.`);
+      toast(ADMIN || r.downloading ? `A descargar: ${s.title}. Aparecerá sola en tu biblioteca.` : `Pedido enviado: ${s.title}. Se descargará cuando se apruebe.`);
     }
   };
 }

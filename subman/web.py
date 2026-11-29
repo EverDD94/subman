@@ -2494,6 +2494,15 @@ class App:
         f = self._friends()
         new = f"{b['item']['kind']}{b['item']['tmdb']}" not in f.asked(user)
         f.ask(user, b["item"])
+        if user["id"] in f.trusted():  # «se descarga sin pedir»: se aprueba sola y va a Descargas
+            it = b["item"]
+            f.decide(it["kind"], int(it["tmdb"]), True)
+            r = self.downloads_add({"kind": it["kind"], "tmdb": it["tmdb"], "title": it.get("title"), "year": it.get("year")})
+            if not r.get("ok") and "ya está" not in r.get("error", ""):
+                return r
+            if new:
+                self._notify(self.cfg(), f"⬇️ {user['name']} ha puesto a descargar: {it.get('title', '')}")
+            return {"ok": True, "downloading": True}
         if new:
             it = b["item"]
             what = "📺 Serie" if it["kind"] == "tv" else "🎬 Película"
@@ -2589,7 +2598,7 @@ def make_handler(app: App):
                                                                                    q.get("new", ["1"])[0] == "1", int(q.get("page", ["1"])[0]))}),
         "/api/discover/releases/summary": lambda q: app._dsc(lambda d: {"summary": d.releases_summary()}),
         "/api/avisos": lambda q: app.notices_admin(),
-        "/api/jf": lambda q: jfadmin.state(app.cfg()),
+        "/api/jf": lambda q: {**jfadmin.state(app.cfg()), "trusted": app._dsc(lambda d: {"ids": sorted(app._friends().trusted())})},
         "/api/jf/live": lambda q: {"sessions": jfadmin.Jellyfin(app.cfg()).sessions(),
                                    "tasks": jfadmin.Jellyfin(app.cfg()).tasks(),
                                    "libraries": jfadmin.Jellyfin(app.cfg()).libraries()[0]},
@@ -2656,6 +2665,7 @@ def make_handler(app: App):
         "/api/requests/decide": lambda b: app.friends_decide(b),
         "/api/avisos/send": lambda b: app.notices_send(b),
         "/api/avisos/followers": lambda b: (app._notices().set_followers(b["item"], list(b.get("users") or [])), {"ok": True})[1],
+        "/api/requests/trusted": lambda b: app._dsc(lambda d: (app._friends().set_trusted(b["id"], bool(b.get("on"))), {"ok": True})[1]),
         "/api/requests/forget": lambda b: app._dsc(lambda d: (friends.Friends(d).forget(b["kind"], int(b["tmdb"])), {})[1]),
         "/api/downloads/add": lambda b: app.downloads_add(b),
         "/api/downloads/options": lambda b: app.downloads_options(b),

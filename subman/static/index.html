@@ -1954,7 +1954,7 @@ async function dlAdd(k) {
   const c = dscFind(k); if (!c) return;
   if (FRIEND) {
     if (asked.has(k)) return toast("Ya la pediste. Mírala en «Mis peticiones».");
-    try { await api("/api/pedir/ask", {item: c}); asked.add(k); markAsked(); toast(`Pedida: ${c.title}. Sale en «Mis peticiones».`); } catch (e) { toast(e.message); }
+    try { const r = await api("/api/pedir/ask", {item: c}); asked.add(k); markAsked(); toast(r && r.downloading ? `A descargar: ${c.title}. Aparecerá sola en la biblioteca.` : `Pedida: ${c.title}. Sale en «Mis peticiones».`); } catch (e) { toast(e.message); }
     return;
   }
   const body = {kind: c.kind, tmdb: c.tmdb, title: c.title, year: c.year};
@@ -2342,7 +2342,7 @@ function jfFolderName(id) { const l = (jf.libraries || []).find(x => x.id === id
 function jfUsers() {
   return jfErr("users") + `<div class="row" style="justify-content:flex-end;margin-bottom:12px"><button class="btn" onclick="jfUserForm()">Nuevo usuario</button></div>
     <div class="jf-list">${(jf.users || []).map(u => `<div class="jf-item"><div class="jf-main"><b>${esc(u.name)}</b>
-      ${u.admin ? ` <span class="pill ok">administrador</span>` : ""}${u.disabled ? ` <span class="pill error">bloqueado</span>` : ""}${u.has_password ? "" : ` <span class="pill revisar">sin contraseña</span>`}
+      ${u.admin ? ` <span class="pill ok">administrador</span>` : ""}${u.disabled ? ` <span class="pill error">bloqueado</span>` : ""}${u.has_password ? "" : ` <span class="pill revisar">sin contraseña</span>`}${jfTrusted(u.id) ? ` <span class="pill ok">descarga sin pedir</span>` : ""}
       <div class="jf-sub">Ve: ${u.all ? "todas las bibliotecas" : (u.folders.map(jfFolderName).filter(Boolean).map(esc).join(", ") || "ninguna")} · Última vez: ${jfDate(u.last)}</div></div>
     <div class="jf-acts"><button class="btn sec" onclick="jfUserForm('${u.id}')">Cambiar</button><button class="btn sec" onclick="jfUserDel('${u.id}')">Borrar</button></div></div>`).join("")}</div>`;
 }
@@ -2395,6 +2395,7 @@ async function jfUserDel(id) {
   const u = jf.users.find(x => x.id === id);
   if (await askOk(`¿Borrar el usuario ${u.name}? Se pierde lo que ha visto y sus favoritos.`, "Borrar")) jfDo("/api/jf/user/delete", {id}, "Borrado");
 }
+function jfTrusted(id) { return ((jf.trusted || {}).ids || []).includes(id); }
 function jfUserForm(id) {
   const u = id ? jf.users.find(x => x.id === id) : {name: "", all: true, folders: [], admin: false, disabled: false};
   const libs = jf.libraries || [];
@@ -2406,6 +2407,7 @@ function jfUserForm(id) {
     <div class="jf-folders"><label><input type="checkbox" id="jfuAll"${u.all ? " checked" : ""}> Todas</label>
       ${libs.map(l => `<label><input type="checkbox" class="jfuF" value="${esc(l.id)}"${u.all || u.folders.includes(l.id) ? " checked" : ""}> ${esc(l.name)}</label>`).join("")}</div>
     <label style="display:flex;gap:8px"><input type="checkbox" id="jfuAdmin"${u.admin ? " checked" : ""}> Administrador (puede cambiar todo Jellyfin)</label>
+    ${id && !u.admin ? `<label style="display:flex;gap:8px;margin-top:6px"><input type="checkbox" id="jfuAuto"${jfTrusted(id) ? " checked" : ""}> Descarga sin pedir (lo que pida se aprueba solo y se descarga)</label>` : ""}
     ${id ? `<label style="display:flex;gap:8px;margin-top:6px"><input type="checkbox" id="jfuOff"${u.disabled ? " checked" : ""}> Bloqueado (no puede entrar)</label>` : ""}
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="jfuGo">${id ? "Guardar" : "Crear"}</button></div>`;
   dlg.showModal();
@@ -2420,6 +2422,7 @@ function jfUserForm(id) {
         await api("/api/jf/user/new", {name, password: pw, folders, admin});
       } else {
         await api("/api/jf/user/policy", {id, folders, admin, disabled: $("#jfuOff").checked});
+        if ($("#jfuAuto")) await api("/api/requests/trusted", {id, on: $("#jfuAuto").checked});
         if (pw || $("#jfuNoPw").checked) await api("/api/jf/user/password", {id, password: $("#jfuNoPw").checked ? "" : pw});
       }
       dlg.close(); toast(id ? "Guardado" : "Creado"); loadJf();

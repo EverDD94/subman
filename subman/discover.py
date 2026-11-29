@@ -202,7 +202,22 @@ class Discover:
                         ids["movie"].add(int(it["tmdb"]))
             except Exception as e:
                 log.info("descubrir: Jellyfin no respondió (%s); se mira sólo la carpeta", e)
-        idx = {"ids": ids, "movies": movies, "series": series}
+        seasons: dict = {}  # número de TheMovieDB o nombre normalizado → temporada más alta en la biblioteca
+        for r in self.db.execute("SELECT title, MAX(season) s FROM media WHERE kind='episode' GROUP BY title"):
+            seasons[_norm(r["title"])] = max(seasons.get(_norm(r["title"]), 0), r["s"] or 0)
+        if jf.get("url") and jf.get("api_key"):
+            try:
+                for it in jellyfin.series(jf["url"], jf["api_key"]):
+                    names = {_norm(it["name"]), _norm(it.get("original", ""))} - {""}
+                    series |= names
+                    for n in names:
+                        seasons[n] = max(seasons.get(n, 0), it["season"])
+                    if it.get("tmdb") and str(it["tmdb"]).isdigit():
+                        ids["tv"].add(int(it["tmdb"]))
+                        seasons[int(it["tmdb"])] = max(seasons.get(int(it["tmdb"]), 0), it["season"])
+            except Exception as e:
+                log.info("descubrir: Jellyfin no dio las series (%s)", e)
+        idx = {"ids": ids, "movies": movies, "series": series, "seasons": seasons}
         Discover._owned["idx"] = (time.time(), idx)
         return idx
 
@@ -1023,11 +1038,11 @@ class Discover:
         _, season, aired = hit
         if not season or not aired or aired < (date.today() - timedelta(days=180)).isoformat():
             return False
-        names = {_norm(c["title"]), _norm(c.get("original", ""))} - {""}
-        have = 0
-        for m in self.db.execute("SELECT title, MAX(season) s FROM media WHERE kind='episode' GROUP BY title"):
-            if _norm(m["title"]) in names:
-                have = max(have, m["s"] or 0)
+        seasons = self.owned_index().get("seasons", {})
+        keys = [c["tmdb"]] + [n for n in (_norm(c["title"]), _norm(c.get("original", ""))) if n]
+        have = max([seasons.get(k, 0) for k in keys] + [0])
+        if not have:  # está en la biblioteca pero no se sabe qué temporada: no se ofrece otra vez
+            return False
         return season > have
 
     def stats(self) -> dict:

@@ -121,6 +121,23 @@ def latest(url: str, api_key: str, limit: int = 300) -> list[dict]:
     return out
 
 
+def series(url: str, api_key: str) -> list[dict]:
+    """Las series de Jellyfin con su número de TheMovieDB y la temporada más alta que hay."""
+    base = url.rstrip("/")
+    top: dict[str, int] = {}
+    for it in _items(base, api_key, {"Recursive": "true", "IncludeItemTypes": "Season", "EnableImages": "false",
+                                     "EnableUserData": "false"}):
+        if it.get("SeriesId") and isinstance(it.get("IndexNumber"), int):
+            top[it["SeriesId"]] = max(top.get(it["SeriesId"], 0), it["IndexNumber"])
+    out = []
+    for it in _items(base, api_key, {"Recursive": "true", "IncludeItemTypes": "Series", "Fields": "ProviderIds,OriginalTitle",
+                                     "EnableImages": "false", "EnableUserData": "false"}):
+        ids = {k.lower(): v for k, v in (it.get("ProviderIds") or {}).items() if v}
+        out.append({"name": it.get("Name", ""), "original": it.get("OriginalTitle", ""), "tmdb": ids.get("tmdb"),
+                    "season": top.get(it.get("Id"), 0)})
+    return out
+
+
 def watched(url: str, api_key: str) -> list[dict]:
     """Lo que se ha visto (de los administradores): películas terminadas y series con capítulos vistos.
 

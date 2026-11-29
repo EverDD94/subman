@@ -867,6 +867,8 @@ dialog.sheet .foot{display:none}
         <div class="hint">En Jellyfin: Panel de control, <i>Claves de API</i>, botón <b>+</b>, nombre <i>Videotecario</i>.</div></div>
     </div>
     <div class="row" style="margin-top:12px"><button class="btn sec" id="testJF">Probar conexión</button><span id="jfResult"></span></div>
+    <div class="row" style="margin-top:12px"><button class="btn sec" onclick="api('/api/skip/redo_all',{}).then(r=>toast(r.running?'Ya se está revisando.':'Revisando intros y créditos de '+r.seasons+' temporadas. Va despacio, de fondo.')).catch(e=>toast(e.message))">Revisar intros y créditos otra vez</button>
+      <span class="hint">Primero se usa lo que corregiste a mano, luego Intro Skipper y, si falta, lo que encuentre Videotecario.</span></div>
   </div>
 
   <div class="card">

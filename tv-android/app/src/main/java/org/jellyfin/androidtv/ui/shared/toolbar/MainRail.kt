@@ -102,7 +102,7 @@ fun MainRail(
 			.fillMaxHeight()
 			.background(
 				Brush.horizontalGradient(
-					if (open) listOf(Color.Black, Color.Black, Color.Black.copy(alpha = 0.8f), Color.Black.copy(alpha = 0.4f), Color.Transparent)
+					if (open) listOf(Color.Black, Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.25f), Color.Transparent)
 					else listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)
 				)
 			)

@@ -31,7 +31,7 @@ class SearchRepositoryImpl(
 
 	override suspend fun close(searchTerm: String): List<BaseItemDto> = try {
 		val ids = org.jellyfin.androidtv.ui.everflix.Videotecario(apiClient.baseUrl, apiClient.accessToken).close(searchTerm)
-			.mapNotNull { runCatching { java.util.UUID.fromString(it.replaceFirst(Regex("(\w{8})(\w{4})(\w{4})(\w{4})(\w{12})"), "$1-$2-$3-$4-$5")) }.getOrNull() }
+			.mapNotNull { id -> runCatching { java.util.UUID.fromString(if (id.length == 32) "${id.substring(0, 8)}-${id.substring(8, 12)}-${id.substring(12, 16)}-${id.substring(16, 20)}-${id.substring(20)}" else id) }.getOrNull() }
 		if (ids.isEmpty()) emptyList() else {
 			val items = withContext(Dispatchers.IO) {
 				apiClient.itemsApi.getItems(GetItemsRequest(ids = ids, fields = ItemRepository.itemFields, imageTypeLimit = 1)).content.items

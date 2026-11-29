@@ -92,7 +92,7 @@ fun DownloadSuggestions(query: String, modifier: Modifier = Modifier) {
 					scope.launch {
 						val error = client.ask(title)
 						if (error == null) asked = asked + title.tmdb
-						val done = if (admin) "A descargar: ${title.title}. Aparecerá sola en tu biblioteca." else "Pedido enviado: ${title.title}. Se descargará cuando se apruebe."
+						val done = if (admin || client.lastAskDownloading) "A descargar: ${title.title}. Aparecerá sola en tu biblioteca." else "Pedido enviado: ${title.title}. Se descargará cuando se apruebe."
 						Toast.makeText(context, error ?: done, Toast.LENGTH_SHORT).show()
 					}
 				}

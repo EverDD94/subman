@@ -24,6 +24,176 @@
     "description": "Settings relating to playback and supported codec and media types.",
     "children": [
       {
+        "title": "Idioma de audio favorito",
+        "description": "El audio que se elige solo al abrir un título.",
+        "settingName": "ef.audio1",
+        "type": "radio",
+        "default": "auto",
+        "options": [
+          {
+            "title": "Sin preferencia",
+            "id": "auto"
+          },
+          {
+            "title": "Español",
+            "id": "spa"
+          },
+          {
+            "title": "Inglés",
+            "id": "eng"
+          },
+          {
+            "title": "Francés",
+            "id": "fra"
+          },
+          {
+            "title": "Portugués",
+            "id": "por"
+          },
+          {
+            "title": "Italiano",
+            "id": "ita"
+          },
+          {
+            "title": "Alemán",
+            "id": "deu"
+          },
+          {
+            "title": "Japonés",
+            "id": "jpn"
+          },
+          {
+            "title": "Coreano",
+            "id": "kor"
+          },
+          {
+            "title": "Chino",
+            "id": "zho"
+          },
+          {
+            "title": "Ruso",
+            "id": "rus"
+          }
+        ]
+      },
+      {
+        "title": "Segundo idioma de audio favorito",
+        "description": "Se usa si el título no tiene el idioma de audio favorito.",
+        "settingName": "ef.audio2",
+        "type": "radio",
+        "default": "auto",
+        "options": [
+          {
+            "title": "Ninguno",
+            "id": "auto"
+          },
+          {
+            "title": "Español",
+            "id": "spa"
+          },
+          {
+            "title": "Inglés",
+            "id": "eng"
+          },
+          {
+            "title": "Francés",
+            "id": "fra"
+          },
+          {
+            "title": "Portugués",
+            "id": "por"
+          },
+          {
+            "title": "Italiano",
+            "id": "ita"
+          },
+          {
+            "title": "Alemán",
+            "id": "deu"
+          },
+          {
+            "title": "Japonés",
+            "id": "jpn"
+          },
+          {
+            "title": "Coreano",
+            "id": "kor"
+          },
+          {
+            "title": "Chino",
+            "id": "zho"
+          },
+          {
+            "title": "Ruso",
+            "id": "rus"
+          }
+        ]
+      },
+      {
+        "title": "Idioma de subtítulos favorito",
+        "description": "Los subtítulos que se activan solos. No se ponen si el audio ya está en ese idioma.",
+        "settingName": "ef.subs",
+        "type": "radio",
+        "default": "auto",
+        "options": [
+          {
+            "title": "Automático (español)",
+            "id": "auto"
+          },
+          {
+            "title": "Sin subtítulos",
+            "id": "off"
+          },
+          {
+            "title": "Español",
+            "id": "spa"
+          },
+          {
+            "title": "Inglés",
+            "id": "eng"
+          },
+          {
+            "title": "Francés",
+            "id": "fra"
+          },
+          {
+            "title": "Portugués",
+            "id": "por"
+          },
+          {
+            "title": "Italiano",
+            "id": "ita"
+          },
+          {
+            "title": "Alemán",
+            "id": "deu"
+          },
+          {
+            "title": "Japonés",
+            "id": "jpn"
+          },
+          {
+            "title": "Coreano",
+            "id": "kor"
+          },
+          {
+            "title": "Chino",
+            "id": "zho"
+          },
+          {
+            "title": "Ruso",
+            "id": "rus"
+          }
+        ]
+      },
+      {
+        "title": "Usar el audio original si falta el favorito",
+        "description": "Si el título no tiene tus idiomas de audio, se pone el audio original en vez del primero que haya.",
+        "settingName": "ef.audioOriginal",
+        "type": "bool",
+        "default": "true"
+      },
+      {
         "title": "Continuar viendo: solo el último capítulo",
         "description": "De cada serie sale solo el último capítulo que dejaste a medias. Desactívalo para ver también los anteriores sin terminar.",
         "settingName": "ef.resumeLatestPerSeries",

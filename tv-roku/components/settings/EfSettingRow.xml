@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Everflix: one row of Ajustes. Name on the left, current value on the right; white pill when focused. -->
+<component name="EfSettingRow" extends="Group">
+  <children>
+    <Poster id="bg" uri="pkg:/images/everflix/round8.9.png" width="980" height="80" blendColor="0xFFFFFF0D" />
+    <Label id="title" translation="[32, 0]" width="600" height="80" vertAlign="center" />
+    <Label id="value" translation="[640, 0]" width="270" height="80" vertAlign="center" horizAlign="right" />
+    <Poster id="chev" uri="pkg:/images/everflix/chevron-down.png" width="26" height="26" translation="[926, 27]" rotation="1.5708" scaleRotateCenter="[13, 13]" />
+  </children>
+  <interface>
+    <field id="itemContent" type="node" onChange="paint" />
+    <field id="focusPercent" type="float" onChange="paint" />
+    <field id="listHasFocus" type="boolean" onChange="paint" />
+  </interface>
+</component>

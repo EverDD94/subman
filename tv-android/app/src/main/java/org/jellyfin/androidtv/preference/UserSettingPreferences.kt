@@ -4,6 +4,7 @@ import org.jellyfin.androidtv.constant.HomeSectionType
 import org.jellyfin.androidtv.preference.store.DisplayPreferencesStore
 import org.jellyfin.preference.enumPreference
 import org.jellyfin.preference.intPreference
+import org.jellyfin.preference.stringPreference
 import org.jellyfin.sdk.api.client.ApiClient
 
 class UserSettingPreferences(
@@ -14,6 +15,12 @@ class UserSettingPreferences(
 	app = "emby",
 ) {
 	companion object {
+		// Everflix: favourite languages, shared with the Roku and web apps ("auto" = no preference)
+		val efAudio1 = stringPreference("everflix-audio1", "auto")
+		val efAudio2 = stringPreference("everflix-audio2", "auto")
+		val efSubs = stringPreference("everflix-subs", "auto")
+		val efAudioOriginal = stringPreference("everflix-audioOriginal", "true")
+
 		val skipBackLength = intPreference("skipBackLength", 10_000)
 		val skipForwardLength = intPreference("skipForwardLength", 30_000)
 

@@ -257,20 +257,67 @@ sub buildLangs()
     streams = streamsOf(playTarget())
     m.audios = languages(streams, "Audio")
     m.subs = languages(streams, "Subtitle")
-    ' Spanish subtitles by default, the usual case at home
-    if not isValid(m.subLang)
-        m.subLang = ""
-        for each code in m.subs
-            if ef.isSpanish(code)
-                m.subLang = code
-                exit for
-            end if
-        end for
-        if m.subLang = "" and m.subs.count() > 0 then m.subLang = m.subs[0]
-    end if
-    if not isValid(m.audioLang) and m.audios.count() > 0 then m.audioLang = m.audios[0]
-
+    ' Favourite languages from Ajustes > Reproducción (Spanish subtitles if none is set)
+    if not isValid(m.audioLang) then m.audioLang = prefAudio(streams)
+    if not isValid(m.subLang) then m.subLang = prefSub(m.audioLang)
 end sub
+
+function efPref(name as string) as dynamic
+    v = chainLookupReturn(m.global, "session.user.settings.`" + name + "`", invalid)
+    if isStringEqual(type(v), "roString") or isStringEqual(type(v), "String")
+        if v = "" or v = "auto" then return invalid
+    end if
+    return v
+end function
+
+' Same language even if one file says "fre" and another "fra"
+function sameLang(a as dynamic, b as dynamic) as boolean
+    if not isValidAndNotEmpty(a) or not isValidAndNotEmpty(b) then return false
+    return ef.langName(a) = ef.langName(b)
+end function
+
+function findLang(list as object, code as dynamic) as dynamic
+    if not isValidAndNotEmpty(code) then return invalid
+    for each c in list
+        if sameLang(c, code) then return c
+    end for
+    return invalid
+end function
+
+' Favourite audio, then the second favourite, then the original (default) track or the first one
+function prefAudio(streams as object) as dynamic
+    if m.audios.count() = 0 then return invalid
+    for each p in [efPref("ef.audio1"), efPref("ef.audio2")]
+        found = findLang(m.audios, p)
+        if isValid(found) then return found
+    end for
+    orig = efPref("ef.audioOriginal")
+    useOriginal = true
+    if isValid(orig) and (type(orig) = "Boolean" or type(orig) = "roBoolean") then useOriginal = orig
+    if useOriginal
+        for each s in streams
+            if s.Type = "Audio" and s.IsDefault = true and isValidAndNotEmpty(s.Language) then return s.Language
+        end for
+    end if
+    return m.audios[0]
+end function
+
+' Favourite subtitles, unless the audio is already in that language
+function prefSub(audio as dynamic) as string
+    p = efPref("ef.subs")
+    if isValid(p)
+        if p = "off" then return ""
+        if sameLang(audio, p) then return ""
+        found = findLang(m.subs, p)
+        if isValid(found) then return found
+        return ""
+    end if
+    for each code in m.subs
+        if ef.isSpanish(code) then return code
+    end for
+    if m.subs.count() > 0 then return m.subs[0]
+    return ""
+end function
 
 ' Stacks the rows under the buttons so nothing leaves a gap
 sub layout()
@@ -362,13 +409,13 @@ function chooseStreams(item as dynamic) as object
     choice = { audioIndex: 0, subIndex: -1 }
     streams = streamsOf(item)
     for each s in streams
-        if s.Type = "Audio" and isValid(m.audioLang) and isValid(s.Language) and LCase(s.Language) = LCase(m.audioLang) and choice.audioIndex = 0
+        if s.Type = "Audio" and sameLang(s.Language, m.audioLang) and choice.audioIndex = 0
             choice.audioIndex = s.Index
         end if
     end for
     if isValid(m.subLang) and m.subLang <> ""
         for each s in streams
-            if s.Type = "Subtitle" and isValid(s.Language) and LCase(s.Language) = LCase(m.subLang)
+            if s.Type = "Subtitle" and sameLang(s.Language, m.subLang)
                 choice.subIndex = s.Index
                 exit for
             end if

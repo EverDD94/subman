@@ -49,6 +49,8 @@ sub doJob()
         r = removePhoto()
     else if job = "item"
         r = { item: ef.decorate(ef.getJellyfin(`Users/${efUid()}/Items/${a.id}`)) }
+    else if job = "langPrefs"
+        r = saveLangPrefs(a.prefs)
     else if job = "me"
         r = { user: ef.getJellyfin(`Users/${efUid()}`) }
     end if
@@ -489,4 +491,19 @@ function removePhoto() as object
     msg = wait(10000, port)
     ok = type(msg) = "roUrlEvent" and msg.GetResponseCode() < 300
     return { ok: ok, me: ef.getJellyfin(`Users/${efUid()}`) }
+end function
+
+' Everflix: merges the language preferences into the user's shared display preferences on the server
+function saveLangPrefs(prefs as object) as object
+    path = `DisplayPreferences/usersettings?userId=${efUid()}&client=emby`
+    dp = ef.getJellyfin(path)
+    if not isValid(dp) then dp = { Id: "usersettings", CustomPrefs: {} }
+    if not isValid(dp.LookupCI("CustomPrefs")) then dp.CustomPrefs = {}
+    for each k in prefs
+        dp.CustomPrefs[k] = prefs[k]
+    end for
+    req = APIRequest(path)
+    if not isValid(req) then return { ok: false }
+    req.SetRequest("POST")
+    return { ok: postVoid(req, FormatJson(dp)) }
 end function

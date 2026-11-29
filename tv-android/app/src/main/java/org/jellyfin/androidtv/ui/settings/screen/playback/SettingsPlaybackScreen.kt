@@ -43,6 +43,8 @@ fun SettingsPlaybackScreen() {
 			)
 		}
 
+		efLanguageItems()
+
 		item {
 			ListButton(
 				leadingContent = { Icon(painterResource(R.drawable.ic_tv_play), contentDescription = null) },

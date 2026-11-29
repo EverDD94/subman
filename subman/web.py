@@ -1775,13 +1775,33 @@ class App:
         else:
             choice = None
         mark = (lambda rid: dl.set(rid, source=json.dumps({"choice": choice}, ensure_ascii=False))) if choice else (lambda rid: None)
+        # Lo que antes no se encontró («no-esta») o falló se vuelve a buscar ya, sin esperar al día siguiente
+        # (p. ej. una serie que Phono subió después de pedirla).
+        stale = [r[0] for r in dl.db.execute("SELECT id FROM downloads WHERE kind=? AND tmdb=? AND state IN ('no-esta','error')",
+                                             (b["kind"], tid))]
+        if stale and not (b["kind"] == "tv" and b.get("seasons")):
+            for rid in stale:
+                dl.set(rid, state="cola", detail="", retry=None)
+                mark(rid)
+            self.dl_wake.set()
+            return {"ok": True, "done": len(stale)}
         if b["kind"] == "tv" and b.get("seasons"):  # sólo las temporadas que marcaste
             have = dl.seasons_in(tid)
+            requeued = 0
+            for rid, n in dl.db.execute("SELECT id, season FROM downloads WHERE kind='tv' AND tmdb=? AND season IS NOT NULL "
+                                        "AND state IN ('no-esta','error')", (tid,)).fetchall():
+                if int(n) in {int(x) for x in b["seasons"]}:  # se vuelve a buscar ya esa temporada
+                    dl.set(rid, state="cola", detail="", retry=None)
+                    mark(rid)
+                    requeued += 1
             # «Buscar capítulos nuevos»: temporadas que ya pediste se vuelven a pedir (sólo baja lo que falte)
             again = {int(n) for n in b.get("update") or []} & {int(n) for n in b["seasons"]}
             busy = {r[0] for r in dl.db.execute("SELECT season FROM downloads WHERE kind='tv' AND tmdb=? AND season IS NOT NULL "
                                                 "AND state IN ('cola','pidiendo','descargando','manual')", (tid,))}
             new = sorted(({int(n) for n in b["seasons"]} - have) | (again - busy))
+            if not new and requeued:
+                self.dl_wake.set()
+                return {"ok": True, "done": requeued}
             if not new:
                 if again:
                     return {"ok": False, "error": "esa temporada ya se está descargando"}
@@ -1795,7 +1815,7 @@ class App:
             except Exception as e:
                 log.info("seguimiento: %s", e)
             self.dl_wake.set()
-            return {"ok": True, "done": len(new)}
+            return {"ok": True, "done": len(new) + requeued}
         if b["kind"] == "tv":  # sin elegir (desde la tele): se piden las temporadas que falten
             if dl.db.execute("SELECT 1 FROM downloads WHERE kind='tv' AND tmdb=? AND state NOT IN ('cancelado','listo')",
                              (tid,)).fetchone():

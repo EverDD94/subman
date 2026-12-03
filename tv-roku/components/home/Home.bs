@@ -47,26 +47,26 @@ sub init()
     m.toastText.font = ef.font(ef.FONT_SEMI, 25)
     m.toastTimer.observeField("fire", "hideToast")
 
-    ' Menú Explorar / Series / Películas
+    ' Menú Explorar / Series / Películas / Favoritos / Pendientes
     m.kindMenu = m.top.findNode("kindMenu")
-    m.kindLabels = [m.top.findNode("kind0"), m.top.findNode("kind1"), m.top.findNode("kind2")]
+    m.kindLabels = [m.top.findNode("kind0"), m.top.findNode("kind1"), m.top.findNode("kind2"), m.top.findNode("kind3"), m.top.findNode("kind4")]
     m.kindLine = m.top.findNode("kindLine")
     m.kindFocus = m.top.findNode("kindFocus")
-    m.kinds = ["all", "tv", "movie"]
+    m.kinds = ["all", "tv", "movie", "fav", "later"]
     m.kind = 0
     m.kindCursor = 0
     m.inKindMenu = false
     ' text set here, not in the XML: the XML text gets translated ("Series" turned into "Programas")
-    names = ["Explorar", "TV Shows", "Películas"]
+    names = ["Explorar", "TV Shows", "Películas", "Favoritos", "Pendientes"]
     x = 0
-    for i = 0 to 2
+    for i = 0 to m.kindLabels.count() - 1
         lab = m.kindLabels[i]
         lab.text = names[i]
         lab.font = ef.font(ef.FONT_SEMI, 30)
         lab.translation = [x, 0]
         x += lab.boundingRect().width + 48
     end for
-    ' centred over the page (1750 wide from x=170), with a thin line under the three words
+    ' centred over the page (1750 wide from x=170), with a thin line under the words
     total = x - 48
     ox = int((1750 - total) / 2)
     for each lab in m.kindLabels
@@ -79,7 +79,7 @@ sub init()
 end sub
 
 sub paintKindMenu()
-    for i = 0 to 2
+    for i = 0 to m.kindLabels.count() - 1
         lab = m.kindLabels[i]
         if i = m.kind or (m.inKindMenu and i = m.kindCursor)
             lab.color = "0xFFFFFFFF"
@@ -99,10 +99,10 @@ sub paintKindMenu()
     m.kindFocus.width = cur.boundingRect().width
 end sub
 
-' Explorar: todo; Series: series y capítulos; Películas: sólo películas
+' Explorar: todo; Series: series y capítulos; Películas: sólo películas; Favoritos y Pendientes: su fila entera
 function kindOk(item as object) as boolean
     k = m.kinds[m.kind]
-    if k = "all" then return true
+    if k = "all" or k = "fav" or k = "later" then return true
     t = item.LookupCI("Type") ?? ""
     if k = "movie" then return t = "Movie"
     return t = "Series" or t = "Season" or t = "Episode"
@@ -164,7 +164,13 @@ sub render()
     root = CreateObject("roSGNode", "ContentNode")
     heights = []
     sectionShown = false
+    k = m.kinds[m.kind]
+    listTab = k = "fav" or k = "later"
     for each row in r.rows
+        ' Favoritos y Pendientes sólo enseñan su fila; las demás pestañas, todo menos esas dos
+        rowTab = row.LookupCI("homeTab") ?? ""
+        if listTab and rowTab <> k then continue for
+        if not listTab and rowTab <> "" then continue for
         keep = []
         for each item in row.items
             if kindOk(item) then keep.push(item)
@@ -190,6 +196,13 @@ sub render()
     m.rows.content = root
     m.empty.visible = root.getChildCount() = 0
     m.empty.text = "Aún no hay nada aquí."
+    if k = "fav" then m.empty.text = "Aún no tienes favoritos: márcalos con ♥ en la ficha."
+    if k = "later" then m.empty.text = "Nada pendiente: en la ficha, «Para ver luego» lo guarda aquí."
+    ' sin tarjetas no hay nada que enseñar arriba
+    if root.getChildCount() = 0
+        m.hero.visible = false
+        setBackdrop("")
+    end if
     if isValid(focus) and focus.count() = 2 and focus[0] < root.getChildCount()
         row = root.getChild(focus[0])
         col = focus[1]
@@ -384,7 +397,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
                 paintKindMenu()
             end if
         else if key = "right"
-            if m.kindCursor < 2 then m.kindCursor += 1
+            if m.kindCursor < m.kindLabels.count() - 1 then m.kindCursor += 1
             paintKindMenu()
         else if key = "OK"
             if m.kindCursor <> m.kind

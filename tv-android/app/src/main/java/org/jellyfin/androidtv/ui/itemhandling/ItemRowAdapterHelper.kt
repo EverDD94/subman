@@ -1,5 +1,6 @@
 package org.jellyfin.androidtv.ui.itemhandling
 
+import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.SortOrder
@@ -631,9 +632,11 @@ fun ItemRowAdapter.retrieveItems(
 				).content
 			}
 
-			totalItems = response.totalRecordCount
+			// Everflix Favoritos: una sola tarjeta por serie, con el último capítulo que viste de ella
+			val items = if (query.isFavorite == true && startIndex == 0) favoritesPerSeries(api, response.items, query) else response.items
+			totalItems = if (items === response.items) response.totalRecordCount else items.size
 			setItems(
-				items = response.items,
+				items = items,
 				transform = { item, _ ->
 					BaseItemDtoBaseRowItem(
 						item,
@@ -788,4 +791,50 @@ fun ItemRowAdapter.refreshItem(
 
 		callback()
 	}
+}
+
+/**
+ * Everflix Favoritos: de cada serie (marcada con ♥ ella o alguno de sus capítulos) sólo una tarjeta, con el último
+ * capítulo que viste de ella; si no has visto ninguno, la serie o el capítulo marcado. Lo que tocaste hace menos, primero.
+ */
+private suspend fun favoritesPerSeries(api: ApiClient, favs: List<BaseItemDto>, query: GetItemsRequest): List<BaseItemDto> = withContext(Dispatchers.IO) {
+	// los últimos capítulos que tocaste (vistos o a medias)
+	val touched = runCatching {
+		api.itemsApi.getItems(
+			recursive = true,
+			includeItemTypes = setOf(BaseItemKind.EPISODE),
+			sortBy = setOf(ItemSortBy.DATE_PLAYED),
+			sortOrder = setOf(SortOrder.DESCENDING),
+			limit = 300,
+			enableImages = false,
+			enableTotalRecordCount = false,
+		).content.items
+	}.getOrDefault(emptyList())
+	val last = mutableMapOf<UUID, BaseItemDto>()
+	for (e in touched) {
+		val sid = e.seriesId ?: continue
+		val d = e.userData?.lastPlayedDate ?: continue
+		val had = last[sid]?.userData?.lastPlayedDate
+		if (had == null || d.isAfter(had)) last[sid] = e
+	}
+	val seen = mutableSetOf<UUID>()
+	val picked = mutableListOf<Triple<BaseItemDto, java.time.LocalDateTime?, UUID?>>()
+	for (fav in favs) {
+		val sid = when (fav.type) {
+			BaseItemKind.SERIES -> fav.id
+			BaseItemKind.EPISODE -> fav.seriesId
+			else -> null
+		}
+		if (sid == null) { picked += Triple(fav, fav.userData?.lastPlayedDate, null); continue }
+		if (!seen.add(sid)) continue
+		val ep = last[sid]
+		picked += Triple(fav, ep?.userData?.lastPlayedDate, ep?.id)
+	}
+	val want = picked.mapNotNull { it.third }
+	val full = if (want.isEmpty()) emptyMap() else runCatching {
+		api.itemsApi.getItems(ids = want, fields = query.fields, imageTypeLimit = 1, enableTotalRecordCount = false).content.items.associateBy { it.id }
+	}.getOrDefault(emptyMap())
+	picked.map { (fav, d, id) -> (id?.let { full[it] } ?: fav) to d }
+		.sortedByDescending { it.second ?: java.time.LocalDateTime.MIN }
+		.map { it.first }
 }

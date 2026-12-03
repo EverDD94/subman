@@ -18,7 +18,7 @@ VIDEO_EXT = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".wmv", ".webm", ".m
              ".divx", ".ogm", ".3gp"}
 OTHER_VIDEO_EXT = {".iso", ".vob", ".rmvb", ".rm", ".strm"}  # no se procesan, sólo se cuentan
 SUB_EXT = {".srt", ".vtt", ".ass", ".ssa", ".sub"}
-_EP = re.compile(r"[Ss]0?(\d{1,2})[ ._-]*[Ee](\d{1,3})|\b(\d{1,2})x(\d{1,3})\b"
+_EP = re.compile(r"[Ss]0?(\d{1,2})[ ._-]*[Ee](\d{1,3})|(?<![A-Za-z0-9])(\d{1,2})x(\d{1,3})(?![A-Za-z0-9])"  # «1x01», «Serie_1x01_Titulo»
                  r"|(?<![A-Za-z])[Tt](\d{1,2})[ ._-]*[Ee][Pp]?(\d{1,3})(?!\d)"  # T01E05
                  r"|(?:temporada|season|temp)[ ._-]*(\d{1,2})[ ._-]*(?:cap[ií]tulo|cap|episodio|episode|ep|e)[ ._-]*(\d{1,3})(?!\d)",
                  re.I)

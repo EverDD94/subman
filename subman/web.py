@@ -2122,7 +2122,8 @@ class App:
                     if eps and n not in dl.seasons_in(row["tmdb"]):
                         new = dl.add("tv", row["tmdb"], row["title"], row["year"], row["how"], season=n)
                         dl.set(new, source=json.dumps({"channel": c["link"], "title": c["title"],
-                                                       "ids": [m["id"] for m in eps]}, ensure_ascii=False))
+                                                       "ids": [m["id"] for m in eps], "eps": self._ch_eps(eps)},
+                                                      ensure_ascii=False))
                 dl.set(row["id"], season=seasons[0])
                 row["season"] = seasons[0]
             eps = channels.pick(list(msgs.values()), titles, year, "tv", row["season"])
@@ -2136,15 +2137,30 @@ class App:
                         labels[str(m["id"])] = [x["season"], x["label"]]
                 if labels:  # por orden de subida, para que la numeración siga la del canal
                     eps = sorted(eps, key=lambda m: m["id"])
-                return {"channel": c["link"], "title": c["title"], "ids": [m["id"] for m in eps], "labels": labels}
+                return {"channel": c["link"], "title": c["title"], "ids": [m["id"] for m in eps], "labels": labels,
+                        "eps": self._ch_eps(eps)}
         return None
+
+    @staticmethod
+    def _ch_eps(msgs: list[dict]) -> dict[str, list[int]]:
+        """{id del mensaje: [temporada, capítulo]} sacado del nombre o del texto del mensaje: así el archivo se
+        renombra al formato de Jellyfin aunque su nombre no diga qué capítulo es."""
+        out = {}
+        for m in msgs:
+            x = channels.describe(m.get("name") or "", m.get("text") or "")
+            if x["season"] is not None and x["episode"] is not None and not x["label"]:
+                out[str(m["id"])] = [x["season"], x["episode"]]
+        return out
 
     @staticmethod
     def _ch_msgs(tg, c: dict, kind: str, titles: list[str], info: dict) -> dict[int, dict] | None:
         """Los videos del canal que Telegram encuentra con esos títulos ({id: mensaje}); None si falla."""
         msgs: dict[int, dict] = {}
         try:
-            for t in titles:
+            # «Los_Hombres_de_Paco_1x01_La_Suerte.avi»: la búsqueda de Telegram no separa por «_», así que
+            # también se busca con guiones bajos (si no, sólo salían las temporadas subidas con espacios)
+            queries = list(dict.fromkeys(q for t in titles for q in (t, "_".join(t.split()))))
+            for t in queries:
                 for m in tg.videos(c["link"], query=t, limit=200 if kind == "movie" else 3000):
                     msgs[m["id"]] = channels.absolute(m, info.get("seasons") or {}) if kind == "tv" else m
         except Exception as e:
@@ -2290,7 +2306,7 @@ class App:
                     lab = {str(m["id"]): [ep["season"], ep["label"]]} if ep["label"] else {}
                     dl.set(rid, source=json.dumps({"channel": c["link"], "title": c["title"], "ids": [m["id"]],
                                                    "file": m["text"].splitlines()[0] if ep["label"] and m["text"] else m["name"],
-                                                   "labels": lab}, ensure_ascii=False))
+                                                   "labels": lab, "eps": self._ch_eps([m])}, ensure_ascii=False))
                     log.info("canales: %s nuevo en %s", m["name"], c["link"])
                 last = max([m["id"] for m in new] + [c["last_id"]])
                 chs.set(c["id"], last_id=last, checked=time.time(),
@@ -2421,7 +2437,8 @@ class App:
                         note(got=json.dumps(got_names, ensure_ascii=False))
                         return
                 else:
-                    to = dl.target(row, path, db)
+                    known = (src or {}).get("eps", {}).get(str((_info or {}).get("id")))
+                    to = dl.target(row, path, db, ep=tuple(known) if known else None)
                 final = downloads.place(path, to)
                 downloads.extract_subs(final, cfg.get("languages") or ["es"])
                 got_names.append(path.name)

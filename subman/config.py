@@ -41,7 +41,7 @@ DEFAULTS: dict = {
     # convertir videos al formato que Jellyfin reproduce directo (pestaña «Formatos»)
     "convert": {"enabled": False, "groups": ["caja", "sonido", "video"], "allow_hevc": True,
                 "night_only": False, "night_start": 1, "night_end": 8,
-                "originals_dir": "/media/Originales", "min_free_gb": 50},
+                "originals_dir": "/media/Originales", "min_free_gb": 50, "rush": []},
     # descargar de Phono (por Telegram) lo que pones en «Por conseguir» (pestaña Descubrir)
     "telegram": {"api_id": "", "api_hash": "", "bot_token": "", "bot_name": "", "chat_id": ""},
     "downloads": {"enabled": False, "auto": True, "movies_dir": "", "series_dir": "",

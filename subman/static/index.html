@@ -3137,6 +3137,7 @@ function renderConvert() {
     ? `<b>Convirtiendo</b> · ${esc(v.current)} <span class="muted">(${esc(FMT[v.what] ? FMT[v.what][0].toLowerCase() : "")})</span>
        <div class="bar"><i style="width:${(v.progress || 0) * 100}%"></i></div><div class="muted" style="font-size:13px">${pct(v.progress)}${v.progress > 0.02 ? ` · faltan unos ${dur((Date.now() / 1000 - v.started) * (1 - v.progress) / v.progress)}` : ""}</div>`
     : `<span class="muted">${esc(v.message || "")}</span>`;
+  if ((c.rush || []).length) html += `<div style="font-size:13px;margin-top:4px">Convirtiendo ya, sin esperar la noche: <b>${c.rush.map(r => esc(r.split("/").pop())).join(", ")}</b></div>`;
   if (v.done) html += `<div class="muted" style="font-size:13px">Convertidos desde que arrancó Videotecario: ${v.done}</div>`;
   if (fmt.failed) html += `<div style="margin-top:6px"><span class="pill falla">${fmt.failed} no se pudieron</span> <span class="muted" style="font-size:13px">están en la lista de abajo con el motivo</span> <a href="#" onclick="cvRetry();return false">Reintentar</a></div>`;
   $("#cvState").innerHTML = html;
@@ -3158,6 +3159,7 @@ $("#cvFrom").onchange = e => cvSave({night_start: +e.target.value});
 $("#cvTo").onchange = e => cvSave({night_end: +e.target.value});
 async function cvRetry() { await api("/api/convert/retry", {}); toast("Se volverán a intentar"); loadFormats(); }
 function fmtFilter(g) { fmtF = g; fmtShown = 200; renderFormats(); $("#fmtListCard").scrollIntoView({behavior: "smooth"}); }
+function fmtRush(p) { return (fmt.settings.rush || []).some(r => p === r || p.startsWith(r + "/")); }
 function renderFormats() {
   const counts = fmt.groups;
   $("#fmtFilters").innerHTML = [["", "Todos", fmt.analyzed], ...Object.keys(FMT).filter(g => counts[g].count).map(g => [g, FMT[g][0], counts[g].count])]
@@ -3170,7 +3172,15 @@ function renderFormats() {
     <td style="font-size:13px">${i.grp === "ok" ? '<span class="pill ok">nada</span>' : (i.why || []).map(esc).join("<br>")}
       ${(i.notes || []).length ? `<div class="muted" style="font-size:12px">${i.notes.map(esc).join("<br>")}</div>` : ""}
       ${i.seconds >= 60 ? `<div class="muted" style="font-size:12px">≈ ${dur(i.seconds)}</div>` : ""}
-      ${i.failed ? `<div style="font-size:12px;color:var(--bad)">No se convirtió: ${esc(i.failed)}</div>` : ""}</td></tr>`).join("");
+      ${i.failed ? `<div style="font-size:12px;color:var(--bad)">No se convirtió: ${esc(i.failed)}</div>` : ""}
+      ${["caja", "sonido", "video"].includes(i.grp) && !i.failed ? (fmtRush(i.path)
+        ? `<div style="font-size:12px"><span class="pill ok">va ya</span> <a href="#" data-rush-off="${esc(i.path)}">quitar</a></div>`
+        : `<div style="font-size:12px"><a href="#" data-rush="${esc(i.path)}" title="Convierte ya toda la serie (o la película), sin esperar la noche">Convertir ya</a></div>`) : ""}</td></tr>`).join("");
+  document.querySelectorAll("#fmtList [data-rush],#fmtList [data-rush-off]").forEach(a => a.onclick = async e => {
+    e.preventDefault(); const on = !!a.dataset.rush;
+    const r = await api("/api/convert/rush", {path: a.dataset.rush || a.dataset.rushOff, on});
+    toast(r.ok ? (on ? "Empieza ya con " + r.folder.split("/").pop() + " (el resto sigue de noche)" : "Quitado") : r.error);
+    setTimeout(loadFormats, 800); });
   $("#fmtMore").innerHTML = rows.length > fmtShown ? `Se ven ${fmtShown} de ${rows.length}. <a href="#" onclick="fmtShown += 300; renderFormats(); return false">Ver más</a>` : "";
 }
 $("#fmtQ").oninput = () => { fmtShown = 200; renderFormats(); };

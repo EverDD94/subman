@@ -2159,7 +2159,14 @@ class App:
         try:
             # «Los_Hombres_de_Paco_1x01_La_Suerte.avi»: la búsqueda de Telegram no separa por «_», así que
             # también se busca con guiones bajos (si no, sólo salían las temporadas subidas con espacios)
-            queries = list(dict.fromkeys(q for t in titles for q in (t, "_".join(t.split()))))
+            # y sin el artículo del principio: la temporada 7 sube como «7x01 Hombres de Paco @canal.avi»
+            queries = list(dict.fromkeys(q for t in titles for v in (t, channels.no_article(t))
+                                         for q in (v, "_".join(v.split())) if q))
+            # canal sólo de esa serie («Los hombres de Paco [PALOMITAS]»): se mira entero, se llame como se llame
+            # cada archivo
+            ct = set(channels.words(c.get("title") or ""))
+            if kind == "tv" and any(channels.words(t) and set(channels.words(t)) <= ct for t in titles):
+                queries.append("")
             for t in queries:
                 for m in tg.videos(c["link"], query=t, limit=200 if kind == "movie" else 3000):
                     msgs[m["id"]] = channels.absolute(m, info.get("seasons") or {}) if kind == "tv" else m

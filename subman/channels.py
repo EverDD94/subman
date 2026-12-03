@@ -86,6 +86,12 @@ def absolute(msg: dict, seasons: dict[int, int]) -> dict:
     return msg
 
 
+def no_article(title: str) -> str:
+    """«Los hombres de Paco» → «hombres de Paco» (para buscar archivos que no llevan el artículo); "" si no tiene."""
+    m = re.match(r"(?i)(?:el|la|los|las|lo|un|una|the|a|an)\s+(.+)", (title or "").strip())
+    return m.group(1) if m else ""
+
+
 def words(text: str) -> list[str]:
     t = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
     t = re.sub(r"[\[\](){}._\-–—:,;!?'’\"|/]+", " ", t)

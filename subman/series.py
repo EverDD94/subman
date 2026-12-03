@@ -538,6 +538,7 @@ def apply(lib: Library, g: dict, ids: set[int], roots: list[str], how: str = "ma
     created: list[str] = []
     videos: list[tuple[str, str]] = []
     old_dirs: set[Path] = set()
+    gone: set[int] = set()
 
     def mkdir(d: Path):
         missing = []
@@ -551,8 +552,10 @@ def apply(lib: Library, g: dict, ids: set[int], roots: list[str], how: str = "ma
     try:
         for e in eps:
             video, dest = Path(e["path"]), Path(e["dest"])
-            if not video.exists():
-                raise ValueError(f"{e['name']}: ya no está donde estaba")
+            if not video.exists():  # se movió o borró después de revisar: se salta, el resto sigue
+                log.warning("serie %s: %s ya no está donde estaba, se salta", g["title"], e["name"])
+                gone.add(e["id"])
+                continue
             mkdir(dest.parent)
             for p in _companions(video):
                 tail = re.sub(r"^\.(?:spa|esp|spanish|español|espanol|cas|castellano)(?=\.(?:forced\.)?(?:srt|ass|ssa|vtt|sub)$)",
@@ -600,9 +603,9 @@ def apply(lib: Library, g: dict, ids: set[int], roots: list[str], how: str = "ma
         undo_moves(moves, created)
         raise ValueError(BUSY) from e
     log.info("serie %s: %d capítulos renombrados en %s", title, n, g["dest_dir"])
-    done = {e["id"] for e in eps}
+    done = {e["id"] for e in eps} - gone
     g["episodes"] = [e for e in g["episodes"] if e["id"] not in done]
-    return {"done": n, "dest": g["dest_dir"]}
+    return {"done": n, "dest": g["dest_dir"], "skipped": len(gone)}
 
 
 def undo_moves(moves: list, created: list[str]) -> None:

@@ -164,8 +164,9 @@ class Downloads:
                 seen.append(t)
         return api.find(row["kind"], row["tmdb"], seen, row["year"] or info.get("year"))
 
-    def target(self, row: dict, video: Path, db: TMDb) -> Path:
-        """Dónde va en la biblioteca: la carpeta que entiende Jellyfin."""
+    def target(self, row: dict, video: Path, db: TMDb, ep: tuple[int, int] | None = None) -> Path:
+        """Dónde va en la biblioteca: la carpeta que entiende Jellyfin. ``ep``: (temporada, capítulo) que dice
+        el mensaje del canal, por si el nombre del archivo no lo dice."""
         d = self.cfg["downloads"]
         if row["kind"] == "movie":
             m = db.movie(row["tmdb"])
@@ -180,7 +181,10 @@ class Downloads:
         if not root and show.get("lang") == "es":
             root = d.get("es_series_dir")
         base = Path(root or d["series_dir"]) / folder_name(show["name"] or row["title"], show["year"], str(row["tmdb"]), None)
-        ep = episode_numbers(video)
+        found = episode_numbers(video)
+        if not found and ep:
+            found = (ep[0], ep[1], len(video.stem), len(video.stem))
+        ep = found
         season = ep[0] if ep else row["season"] or 1
         folder = base / _season_folder(season)
         if not ep:

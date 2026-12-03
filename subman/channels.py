@@ -62,8 +62,8 @@ def norm_link(text: str) -> str:
 
 _ABS = re.compile(r"\b(?:cap(?:itulo|ítulo)?|ep(?:isodio|isode)?|e|#)\s*\.?\s*(\d{1,4})\b", re.I)
 _BARE = re.compile(r"(?:^|\s)-?\s*(\d{1,4})(?=\s|\[|\(|$)")
-_ONE_DIGIT = re.compile(r"\b(\d{1,2})x(\d)\b")
-_SXE = re.compile(r"\bS\d{1,2}\s*E\d{1,3}\b|\b\d{1,2}x\d{1,3}\b", re.I)
+_ONE_DIGIT = re.compile(r"(?<![A-Za-z0-9])(\d{1,2})x(\d)(?![A-Za-z0-9])")
+_SXE = re.compile(r"(?<![A-Za-z0-9])S\d{1,2}[\s._-]*E\d{1,3}(?!\d)|(?<![A-Za-z0-9])\d{1,2}x\d{1,3}(?![A-Za-z0-9])", re.I)
 
 
 def absolute(msg: dict, seasons: dict[int, int]) -> dict:

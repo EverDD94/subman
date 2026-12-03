@@ -541,7 +541,11 @@ class App:
             c = cfg["convert"]
             self.conv["stop"] = False
             wait = 0
-            if not c["enabled"]:
+            rush = self.rush_roots(cfg)  # «Convertir ya»: esas carpetas van ahora, aunque sea de día
+            normal = c["enabled"] and convert.in_window(c)
+            if rush and cfg["library"]:
+                pass
+            elif not c["enabled"]:
                 self.conv.update(message="apagado", current="")
                 wait = 3600
             elif not cfg["library"]:
@@ -571,7 +575,11 @@ class App:
                         lib.scan(cfg["library"], exclude=config.excluded(cfg))
                     formats.Formats(lib).scan(stop=lambda: self.conv["stop"])
                     last_check = time.time()
-                item = self._next_to_convert(lib, c)
+                item = self._next_to_convert(lib, c, rush, rush_only=not normal)
+                if rush and not (item and item.get("rush")):  # lo pedido ya está hecho
+                    self._rush_clear()
+                    if not item:
+                        continue
             except Exception as e:
                 log.exception("conversión")
                 self.conv.update(message=f"error: {e}")
@@ -612,23 +620,53 @@ class App:
             finally:
                 self.conv.update(current="", what="", progress=0.0, path="")
 
-    def _next_to_convert(self, lib, c: dict) -> dict | None:
+    def rush_roots(self, cfg: dict | None = None) -> list[str]:
+        cfg = cfg or self.cfg()
+        return list(cfg["convert"].get("rush") or [])
+
+    def _rush_clear(self) -> None:
+        with self.lock:
+            cfg = self.cfg()
+            cfg["convert"]["rush"] = []
+            config.save(self.config_path, cfg)
+
+    def convert_rush(self, path: str, on: bool = True) -> dict:
+        """«Convertir ya»: la serie (o película) de ese video se convierte ahora, sin esperar la noche."""
+        cfg = self.cfg()
+        root = next((r for r in cfg["library"] if path == r or path.startswith(r.rstrip("/") + "/")), None)
+        if not root:
+            return {"ok": False, "error": "ese video no está en la biblioteca"}
+        rest = path[len(root.rstrip("/")) + 1:]
+        folder = root.rstrip("/") + "/" + rest.split("/")[0]  # carpeta de la serie o película (o el archivo suelto)
+        with self.lock:
+            cfg = self.cfg()
+            rush = [r for r in cfg["convert"].get("rush") or [] if r != folder]
+            if on:
+                rush.append(folder)
+            cfg["convert"]["rush"] = rush
+            config.save(self.config_path, cfg)
+        log.info("conversión: %s %s", "convertir ya" if on else "quitado de «ya»", folder)
+        self.conv_wake.set()
+        return {"ok": True, "folder": folder}
+
+    def _next_to_convert(self, lib, c: dict, rush: list[str] = (), rush_only: bool = False) -> dict | None:
         failed = {r[0] for r in lib.db.execute("SELECT path FROM convert_failed")}
         roots = self.scope("formats")
         best = None
         for r in lib.db.execute("SELECT f.path, f.info, m.size, m.kind, m.title, m.season, m.episode, m.year "
                                 "FROM formats f JOIN media m ON m.path = f.path"):
-            if r["path"] in failed or not self.in_scope(r["path"], roots):
+            urgent = bool(rush) and self.in_scope(r["path"], list(rush))
+            if r["path"] in failed or (rush_only and not urgent) or not (urgent or self.in_scope(r["path"], roots)):
                 continue
             info = json.loads(r["info"])
             grp = formats.group(info, c["allow_hevc"])
-            if grp not in c["groups"] or grp not in ("caja", "sonido", "video") or "why_video" not in info:
+            if (grp not in c["groups"] and not urgent) or grp not in ("caja", "sonido", "video") or "why_video" not in info:
                 continue
-            key = (("caja", "sonido", "video").index(grp), r["size"] or 0)  # lo rápido primero
+            key = (not urgent, ("caja", "sonido", "video").index(grp), r["size"] or 0)  # lo pedido ya, luego lo rápido
             if best is None or key < best[0]:
                 label = (f"{r['title']} S{r['season']:02d}E{r['episode']:02d}" if r["kind"] == "episode"
                          else f"{r['title']} ({r['year']})" if r["year"] else r["title"])
-                best = (key, {"path": r["path"], "info": info, "grp": grp, "label": label})
+                best = (key, {"path": r["path"], "info": info, "grp": grp, "label": label, "rush": urgent})
         return best[1] if best else None
 
 
@@ -3003,6 +3041,7 @@ def make_handler(app: App):
         "/api/formats/stop": lambda b: (app.fmt.update(stop=True), {"ok": True})[1],
         "/api/convert/settings": lambda b: app.convert_settings(b),
         "/api/convert/retry": lambda b: app.convert_retry(),
+        "/api/convert/rush": lambda b: app.convert_rush(str(b["path"]), bool(b.get("on", True))),
         "/api/convert/restore": lambda b: app.convert_restore(int(b["id"])),
         "/api/dupes/empty-dirs": lambda b: app.empty_dirs(),
         "/api/dupes/move": lambda b: app.dupes_move([int(x) for x in b["ids"]], bool(b.get("all"))),

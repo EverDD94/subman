@@ -46,6 +46,18 @@ object DiscoverAsked {
 	fun key(title: DiscoverTitle) = "${title.kind}${title.tmdb}"
 }
 
+/**
+ * «Añadir contenido» se guarda y no cambia solo (al volver a Inicio, al cambiar de pestaña o al pedir algo):
+ * sólo el botón «Recargar», junto al encabezado, trae otras recomendaciones.
+ */
+object DiscoverReload {
+	/** The rows as Videotecario sent them the last time. */
+	@Volatile var cached: List<DiscoverRow>? = null
+	/** The remote is on «Recargar». Leanback headers can't take focus, so the home rows take its keys instead. */
+	val armed = MutableStateFlow(false)
+	val loading = MutableStateFlow(false)
+}
+
 /** A home screen row of titles from outside the library (releases, streaming platforms). */
 class HomeFragmentDiscoverRow(private val row: DiscoverRow, private val admin: Boolean) : HomeFragmentRow {
 	override fun addToRowsAdapter(context: Context, cardPresenter: CardPresenter, rowsAdapter: MutableObjectAdapter<Row>) {

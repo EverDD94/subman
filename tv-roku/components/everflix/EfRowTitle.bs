@@ -5,6 +5,11 @@ sub init()
     m.section = m.top.findNode("section")
     m.line = m.top.findNode("line")
     m.title = m.top.findNode("title")
+    m.reload = m.top.findNode("reload")
+    m.reloadBg = m.top.findNode("reloadBg")
+    m.reloadText = m.top.findNode("reloadText")
+    m.reloadText.font = ef.font(ef.FONT_SEMI, 22)
+    m.watched = invalid
     m.section.font = ef.font(ef.FONT_BOLD, 40)
     m.title.font = ef.font(ef.FONT_BOLD, 30)
 end sub
@@ -12,6 +17,14 @@ end sub
 sub paint()
     c = m.top.content
     if not isValid(c) then return
+    ' the pill lights up when the remote is on it: watch the row's own fields, not only a new row
+    if not (isValid(m.watched) and m.watched.isSameNode(c))
+        if isValid(m.watched) then m.watched.unobserveFieldScoped("reloadFocus")
+        if isValid(m.watched) then m.watched.unobserveFieldScoped("reloading")
+        if c.hasField("reloadFocus") then c.observeFieldScoped("reloadFocus", "paint")
+        if c.hasField("reloading") then c.observeFieldScoped("reloading", "paint")
+        m.watched = c
+    end if
     m.title.text = c.title
     section = ""
     if c.hasField("section") then section = c.section
@@ -20,4 +33,15 @@ sub paint()
     m.section.visible = has
     m.line.visible = has
     if has then m.title.translation = [0, 86] else m.title.translation = [0, 0]
+    ' «Recargar», discreto: gris y fino; blanco sólo cuando el mando está encima
+    m.reload.visible = has and c.hasField("reloadFocus")
+    if m.reload.visible
+        on = c.reloadFocus = true
+        m.reloadText.text = "Recargar"
+        if c.hasField("reloading") and c.reloading = true then m.reloadText.text = "Recargando…"
+        m.reloadBg.width = m.reloadText.boundingRect().width + 44
+        m.reloadBg.blendColor = on ? "0xF4F2EEFF" : "0xFFFFFF1F"
+        m.reloadText.color = on ? "0x0B0D12FF" : "0xF4F2EEB3"
+        m.reload.translation = [m.section.boundingRect().width + 28, 4]
+    end if
 end sub

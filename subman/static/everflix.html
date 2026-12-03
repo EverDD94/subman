@@ -103,7 +103,9 @@ main{margin-left:var(--rail);min-height:100vh;position:relative}
 .kindnav a.on{color:#fff;border-bottom-color:var(--accent)}
 .row{margin-top:26px}
 .row h2{font:800 20px var(--font);margin:0 56px 12px;display:flex;align-items:baseline;gap:10px}
-.addsec{margin:40px 56px 18px;padding-bottom:12px;border-bottom:1px solid rgba(244,242,238,.35);font:800 28px var(--font)}
+.addsec{margin:40px 56px 18px;padding-bottom:12px;border-bottom:1px solid rgba(244,242,238,.35);font:800 28px var(--font);display:flex;align-items:center;gap:18px}
+.addsec .reload{border:1px solid rgba(244,242,238,.3);background:transparent;color:rgba(244,242,238,.75);border-radius:999px;padding:4px 14px;font:600 14px var(--font);cursor:pointer}
+.addsec .reload:hover,.addsec .reload:focus-visible{border-color:rgba(244,242,238,.8);color:var(--ink);outline:0}
 .row h2 small{color:var(--muted);font-weight:600;font-size:14px}
 .strip{position:relative}
 .track{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;padding:6px 56px 14px;scroll-padding:0 56px;scrollbar-width:none}
@@ -248,7 +250,7 @@ main{margin-left:var(--rail);min-height:100vh;position:relative}
 .sug{display:flex;gap:18px}
 .sug img{width:140px;border-radius:12px;flex:none;align-self:flex-start}
 @keyframes fade{from{opacity:0}}
-#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);opacity:0;background:#fff;color:#0b0d12;border-radius:999px;padding:12px 22px;font-weight:700;z-index:90;transition:.25s;pointer-events:none;max-width:calc(100% - 32px);text-align:center}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);opacity:0;background:rgba(28,32,41,.9);color:rgba(244,242,238,.92);border:1px solid rgba(244,242,238,.12);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:999px;padding:12px 22px;font-weight:700;z-index:90;transition:.25s;pointer-events:none;max-width:calc(100% - 32px);text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%)}
 
 /* ---- peticiones ---- */
@@ -535,7 +537,7 @@ function card(it, kind = "wide") {
       ${prog ? `<div class="bar"><i style="width:${prog.toFixed(1)}%"></i></div>` : ""}
       ${ud.Played ? `<div class="seen">${ico("check")}</div>` : ""}
       ${unseen && kind !== "person" ? `<div class="badge">${unseen}</div>` : ""}
-      ${it.efSuggestion && !it.efSuggestion.have ? `<div class="badge">${ADMIN ? "Descargar" : "Pedir"}</div>` : ""}</div>
+      ${it.efSuggestion && !it.efSuggestion.have && !it.efSuggestion.asked ? `<div class="badge">${ADMIN ? "Descargar" : "Pedir"}</div>` : ""}</div>
     ${kind === "person" ? `<b>${esc(it.Name)}</b>` : `<b>${esc(title)}</b><span>${esc(sub)}</span>`}</button>`;
 }
 function rowHtml(title, items, kind = "wide", extra = "") {
@@ -783,16 +785,18 @@ let homeKind = (() => { try { return localStorage.getItem("efKind") || "all"; } 
 const kindOf = it => it.Type === "Movie" ? "movie" : ["Series", "Season", "Episode"].includes(it.Type) ? "tv" : "";
 const listTab = () => homeKind === "fav" || homeKind === "later";
 const keepKind = it => homeKind === "all" || listTab() || kindOf(it) === homeKind;
+// «Añadir contenido» se guarda: no cambia sola al volver a Inicio ni al pedir algo; sólo con «Recargar»
+let homeExtra = null;
 async function pageHome(main, live) {
   const rows = await homeRows();
   if (!live()) return;
-  let extra = null;  // lo de fuera (estrenos, plataformas) llega después: Videotecario tarda más en prepararlo
+  let extra = homeExtra;  // lo de fuera (estrenos, plataformas) llega después: Videotecario tarda más en prepararlo
   const paint = () => {
     // Favoritos y Pendientes: sólo su fila; las demás pestañas, todo menos esas dos
     const mine = rows.filter(r => listTab() ? r[2] === homeKind : !r[2]).map(([t, items]) => [t, items.filter(keepKind)]).filter(r => r[1].length);
     const more = listTab() ? [] : ((extra && extra.ok && extra.rows) || []).map(r => [r.title, (r.items || []).map(suggestionItem).filter(keepKind)]).filter(r => r[1].length);
     // arriba lo que hay en la biblioteca; debajo de la barra, lo que aún no hay
-    const divider = more.length ? `<div class="addsec"><span>Añadir contenido</span></div>` : "";
+    const divider = more.length ? `<div class="addsec"><span>Añadir contenido</span><button class="reload" type="button" title="Traer otras recomendaciones">↻ Recargar</button></div>` : "";
     main.innerHTML = `<div id="mobileTop"><img src="/everflix/logo-full.png" alt="Everflix"></div>
       <nav class="kindnav">${KINDS.map(([k, t]) => `<a href="javascript:void 0" data-kind="${k}" class="${k === homeKind ? "on" : ""}">${t}</a>`).join("")}</nav>
       <section class="hero" id="hero"></section><div class="rows" id="rows"></div>`;
@@ -806,14 +810,24 @@ async function pageHome(main, live) {
     if (first) paintHero($("#hero"), first); else $("#hero").innerHTML = `<h1>${listTab() ? esc(TAB_NAMES[homeKind]) : "Everflix"}</h1><p class="ov">${esc(none)}</p>`;
     $("#rows").innerHTML = mine.map(([t, items]) => rowHtml(t, items)).join("") + divider + more.map(([t, items]) => rowHtml(t, items)).join("");
     wireCards($("#rows"), it => paintHero($("#hero"), it));
+    const rl = main.querySelector(".addsec .reload");
+    if (rl) rl.onclick = async () => {
+      rl.disabled = true; rl.textContent = "Recargando…";
+      if (await fetchExtra()) { const b = main.querySelector(".addsec .reload"); if (b) b.focus(); }
+      else { rl.disabled = false; rl.textContent = "↻ Recargar"; toast("No se pudo recargar"); }
+    };
+  };
+  const fetchExtra = async () => {
+    const got = await vt("/api/pedir/home").catch(() => null);
+    if (!live() || !got || !got.ok) return false;
+    extra = homeExtra = got;
+    const y = window.scrollY; paint(); window.scrollTo(0, y);
+    return true;
   };
   paint();
-  const got = await vt("/api/pedir/home").catch(() => null);
-  if (!live() || !got || !got.ok) return;
-  extra = got;
-  const had = document.activeElement && main.contains(document.activeElement);
-  const y = window.scrollY; paint(); window.scrollTo(0, y);
-  if (had) { const b = main.querySelector(".kindnav a.on"); if (b) b.focus(); }
+  if (extra) return;
+  const focused = document.activeElement && main.contains(document.activeElement);
+  if (await fetchExtra() && focused) { const b = main.querySelector(".kindnav a.on"); if (b) b.focus(); }
 }
 
 // ---------- Películas, Series y cada biblioteca: filas por género principal (como Netflix) ----------
@@ -1145,6 +1159,17 @@ async function findOwned(s) {
   }
   return named;
 }
+// lo recién pedido se marca en su sitio, en todas las tarjetas que lo enseñan, sin recargar la fila
+function markAsked(s) {
+  const note = (s.year ? s.year + " · " : "") + (ADMIN ? "En Descargas" : "Ya lo pediste");
+  document.querySelectorAll(".card[data-k]").forEach(c => {
+    const it = store.get(c.dataset.k);
+    if (!it || !it.efSuggestion || it.efSuggestion.kind !== s.kind || it.efSuggestion.tmdb !== s.tmdb) return;
+    it.efSuggestion.asked = s.asked; it.efNote = note;
+    const sub = c.querySelector(":scope > span"); if (sub) sub.textContent = note;
+    const badge = c.querySelector(".pic .badge"); if (badge) badge.remove();
+  });
+}
 async function openSuggestion(s) {
   if (s.have) {
     const id = await findOwned(s);
@@ -1168,6 +1193,7 @@ async function openSuggestion(s) {
       sheet.remove();
       if (!r.ok) return toast(r.error || "No se pudo");
       s.asked = "pendiente";
+      markAsked(s);
       toast(ADMIN || r.downloading ? `A descargar: ${s.title}. Aparecerá sola en tu biblioteca.` : `Pedido enviado: ${s.title}. Se descargará cuando se apruebe.`);
     }
   };

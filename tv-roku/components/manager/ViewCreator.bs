@@ -72,10 +72,16 @@ sub CreateVideoPlayerView()
     end if
 
     ' If the user has set a preferred audio track index, use it
+    ' Everflix: otherwise keep the audio already chosen for this item (favourite language from the detail screen)
     preferredAudioTrackIndex = m.global.queueManager.callFunc("getPreferredAudioTrackIndex")
-    if preferredAudioTrackIndex < 0 then preferredAudioTrackIndex = 0
-
-    m.global.queueManager.callFunc("setSelectedAudioStreamIndex", preferredAudioTrackIndex)
+    if preferredAudioTrackIndex >= 0
+        m.global.queueManager.callFunc("setSelectedAudioStreamIndex", preferredAudioTrackIndex)
+    else
+        currentItem = m.global.queueManager.callFunc("getCurrentItem")
+        if not isValid(currentItem) or not isValid(currentItem.selectedAudioStreamIndex) or currentItem.selectedAudioStreamIndex < 0
+            m.global.queueManager.callFunc("setSelectedAudioStreamIndex", 0)
+        end if
+    end if
 
     m.view = CreateObject("roSGNode", "VideoPlayerView")
     m.view.observeField("state", "onStateChange")

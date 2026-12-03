@@ -24,6 +24,7 @@ import org.jellyfin.androidtv.preference.constant.RefreshRateSwitchingBehavior;
 import org.jellyfin.androidtv.preference.constant.StillWatchingBehavior;
 import org.jellyfin.androidtv.preference.constant.ZoomMode;
 import org.jellyfin.androidtv.ui.InteractionTrackerViewModel;
+import org.jellyfin.androidtv.ui.everflix.EfLanguages;
 import org.jellyfin.androidtv.ui.livetv.TvManager;
 import org.jellyfin.androidtv.util.TimeUtils;
 import org.jellyfin.androidtv.util.Utils;
@@ -538,6 +539,10 @@ public class PlaybackController implements PlaybackControllerNotifiable {
                     break;
                 }
             }
+        } else if (internalOptions.getAudioStreamIndex() == null && currentMediaSource != null) {
+            // Everflix: favourite audio language from Ajustes when nothing was picked by hand
+            Integer favourite = EfLanguages.audioIndex(currentMediaSource.getMediaStreams());
+            if (favourite != null) internalOptions.setAudioStreamIndex(favourite);
         }
         if (!isLiveTv && currentMediaSource != null) {
             internalOptions.setMediaSourceId(currentMediaSource.getId());
@@ -666,8 +671,11 @@ public class PlaybackController implements PlaybackControllerNotifiable {
                 mCurrentOptions.setSubtitleStreamIndex(matchingIndex);
             }
         } else {
-            // No saved preference, use server default
-            mCurrentOptions.setSubtitleStreamIndex(response.getMediaSource().getDefaultSubtitleStreamIndex());
+            // Everflix: favourite subtitles from Ajustes, else the server default
+            List<MediaStream> streams = response.getMediaSource().getMediaStreams();
+            Integer favourite = EfLanguages.subtitleIndex(streams, playingAudioLanguage(response.getMediaSource()));
+            if (favourite != null) mCurrentOptions.setSubtitleStreamIndex(favourite < 0 ? null : favourite);
+            else mCurrentOptions.setSubtitleStreamIndex(response.getMediaSource().getDefaultSubtitleStreamIndex());
         }
         setDefaultAudioIndex(response);
         Timber.i("default audio index set to %s remote default %s", mDefaultAudioIndex, response.getMediaSource().getDefaultAudioStreamIndex());
@@ -756,6 +764,20 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         return null;
     }
 
+    // Language of the audio that will play: the one asked for, the favourite, or the file's default
+    @Nullable
+    private String playingAudioLanguage(MediaSourceInfo info) {
+        if (info == null || info.getMediaStreams() == null) return null;
+        Integer index = mCurrentOptions != null ? mCurrentOptions.getAudioStreamIndex() : null;
+        if (index == null) index = lastChosenLanguageAudioTrack(info);
+        if (index == null) index = EfLanguages.audioIndex(info.getMediaStreams());
+        if (index == null) index = info.getDefaultAudioStreamIndex();
+        for (MediaStream stream : info.getMediaStreams()) {
+            if (stream.getType() == MediaStreamType.AUDIO && index != null && stream.getIndex() == index) return stream.getLanguage();
+        }
+        return null;
+    }
+
     private Integer lastChosenLanguageAudioTrack(MediaSourceInfo info) {
         if (info == null)
             return null;
@@ -780,6 +802,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
             return;
 
         Integer lastChosenLanguage = lastChosenLanguageAudioTrack(info.getMediaSource());
+        if (lastChosenLanguage == null) lastChosenLanguage = EfLanguages.audioIndex(info.getMediaSource().getMediaStreams());
         Integer remoteDefault = info.getMediaSource().getDefaultAudioStreamIndex();
         Integer bestGuess = bestGuessAudioTrack(info.getMediaSource());
 

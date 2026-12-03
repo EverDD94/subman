@@ -97,9 +97,12 @@ sub everflixPlay(data as object)
     queue.callFunc("clear")
     queue.callFunc("resetShuffle")
     quickplay.video(node)
+    ' Without a choice (rows on Home) the player applies the favourite languages itself
     subIndex = data.LookupCI("subIndex")
     if isValid(subIndex)
         queue.callFunc("setPreferredSubtitleTrack", { StreamIndex: subIndex })
+    else
+        queue.callFunc("setPreferredSubtitleTrack", {})
     end if
     queue.callFunc("playQueue")
 end sub

@@ -1,3 +1,4 @@
+import "pkg:/components/everflix/EfCommon.bs"
 import "pkg:/source/api/baserequest.bs"
 import "pkg:/source/api/Image.bs"
 import "pkg:/source/api/Items.bs"
@@ -289,6 +290,11 @@ sub LoadItems_AddVideoContent(video as object, mediaSourceId as dynamic, audio_s
 
     if not isValid(mediaSourceId) then mediaSourceId = video.id
     if meta.live then mediaSourceId = ""
+
+    ' Everflix: nothing picked by hand (e.g. "Continuar viendo" or the next episode), so use the favourite subtitles
+    if m.top.selectedSubtitleIndex = SubtitleSelection.NOTSET and not meta.live
+        m.top.selectedSubtitleIndex = efFavoriteSubtitle(chainLookupReturn(meta, "json.MediaStreams", []), audio_stream_idx)
+    end if
 
     m.playbackInfo = ItemPostPlaybackInfo(video.id, mediaSourceId, audio_stream_idx, m.top.selectedSubtitleIndex, playbackPosition)
     if not isValid(m.playbackInfo)
@@ -716,6 +722,10 @@ function FindPreferredAudioStream(streams as dynamic) as integer
         return preferredAudioTrackIndex
     end if
 
+    ' Everflix: favourite audio languages from Ajustes > Reproducción
+    favorite = efFavoriteAudio(streams)
+    if isValid(favorite) then return favorite
+
     ' No selection, but they have Default as their preference?
     if playDefault
         return findDefaultTrack(streams)
@@ -777,3 +787,75 @@ sub mergeVideotecarioSegments(video as object)
     end if
     video.mediaSegments = { Items: items, StartIndex: 0, TotalRecordCount: items.count() }
 end sub
+
+' ---- Everflix: favourite languages (Ajustes > Reproducción), same rules as the detail screen ----
+
+function efLangPref(name as string) as dynamic
+    v = chainLookupReturn(m.global.session, "user.settings.`" + name + "`", invalid)
+    if not isValid(v) then return invalid
+    if type(v) <> "String" and type(v) <> "roString" then return invalid
+    if v = "" or v = "auto" then return invalid
+    return v
+end function
+
+function efSameLang(a as dynamic, b as dynamic) as boolean
+    if not isValidAndNotEmpty(a) or not isValidAndNotEmpty(b) then return false
+    if LCase(a) = LCase(b) then return true
+    return ef.langName(a) = ef.langName(b)
+end function
+
+' Index of the audio stream in the first or second favourite language, or invalid
+function efFavoriteAudio(streams as dynamic) as dynamic
+    if not isValidAndNotEmpty(streams) then return invalid
+    for each p in [efLangPref("ef.audio1"), efLangPref("ef.audio2")]
+        if isValid(p)
+            for each s in streams
+                if LCase(s.LookupCI("Type") ?? "") = "audio" and efSameLang(s.LookupCI("Language"), p) then return s.LookupCI("Index")
+            end for
+        end if
+    end for
+    return invalid
+end function
+
+' Subtitle stream to show for the favourite language, NONE, or NOTSET to leave it to the server
+function efFavoriteSubtitle(streams as dynamic, audioIndex as integer) as integer
+    if not isValidAndNotEmpty(streams) then return SubtitleSelection.NOTSET
+    fav = efLangPref("ef.subs")
+    if isValid(fav) and fav = "off" then return SubtitleSelection.NONE
+    wanted = fav ?? "spa" ' "Automático (español)"
+
+    ' Language of the audio that will play: the chosen stream, else the file's default
+    audioLang = invalid
+    for each s in streams
+        if LCase(s.LookupCI("Type") ?? "") = "audio"
+            if s.LookupCI("Index") = audioIndex then audioLang = s.LookupCI("Language")
+            if not isValid(audioLang) and audioIndex <= 0 and s.LookupCI("IsDefault") = true then audioLang = s.LookupCI("Language")
+        end if
+    end for
+
+    forced = invalid
+    plain = invalid
+    text = invalid
+    for each s in streams
+        if LCase(s.LookupCI("Type") ?? "") = "subtitle" and efSameLang(s.LookupCI("Language"), wanted)
+            if s.LookupCI("IsForced") = true
+                if not isValid(forced) then forced = s.LookupCI("Index")
+            else
+                if not isValid(plain) then plain = s.LookupCI("Index")
+                if not isValid(text) and s.LookupCI("IsTextSubtitleStream") = true then text = s.LookupCI("Index")
+            end if
+        end if
+    end for
+
+    ' Already hearing that language: only the forced ones (signs, foreign bits), if any
+    if efSameLang(audioLang, wanted)
+        if isValid(forced) then return forced
+        if isValid(fav) then return SubtitleSelection.NONE
+        return SubtitleSelection.NOTSET
+    end if
+    if isValid(text) then return text
+    if isValid(plain) then return plain
+    if isValid(forced) then return forced
+    if isValid(fav) then return SubtitleSelection.NONE
+    return SubtitleSelection.NOTSET
+end function

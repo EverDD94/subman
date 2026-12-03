@@ -192,6 +192,9 @@ sub render()
             end for
         end if
     end for
+    ' la última fila no tiene otra debajo que le deje sitio: sin esto, la segunda línea bajo el título
+    ' (año o T·E·capítulo) salía cortada, sobre todo en Favoritos y Pendientes, que tienen una sola fila
+    if heights.count() > 0 then heights[heights.count() - 1] = heights[heights.count() - 1] + 60
     m.rows.rowHeights = heights
     m.rows.content = root
     m.empty.visible = root.getChildCount() = 0

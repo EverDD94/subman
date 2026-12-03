@@ -654,7 +654,8 @@ async function homeRows() {
     jf(`/Users/${U()}/Items/Resume`, {MediaTypes: "Video", Limit: 30, ...common}).catch(() => null),
     jf("/Shows/NextUp", {UserId: U(), Limit: 30, EnableResumable: false, EnableRewatching: false, ...common}).catch(() => null),
     jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated"}).catch(() => null),
-    jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated", IsFavorite: true}).catch(() => null),
+    // Mi lista: también los capítulos marcados con ♥ y hasta 100, para que no se quede nada fuera
+    jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated", IsFavorite: true, IncludeItemTypes: "Series,Movie,Episode", Limit: 100}).catch(() => null),
     jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: "Movie,Episode", IsPlayed: true, SortBy: "DatePlayed", SortOrder: "Descending", Limit: 80, Fields: "Genres", EnableTotalRecordCount: false}).catch(() => null)]);
   // Recomendado: de los géneros de lo que más ves, bien valorado y al azar, para que cambie cada vez
   const p = {...forYou, IsPlayed: false, SortBy: "Random", MinCommunityRating: 0.1};

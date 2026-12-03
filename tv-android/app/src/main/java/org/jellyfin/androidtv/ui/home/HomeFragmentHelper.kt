@@ -12,6 +12,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.SortOrder
@@ -89,6 +90,7 @@ class HomeFragmentHelper(
 		sortBy: ItemSortBy,
 		unwatchedOnly: Boolean = false,
 		favoritesOnly: Boolean = false,
+		laterOnly: Boolean = false,
 		startIndex: Int? = null,
 		genres: Collection<String>? = null,
 		ratedOnly: Boolean = false,
@@ -96,10 +98,13 @@ class HomeFragmentHelper(
 	): HomeFragmentRow {
 		val query = GetItemsRequest(
 			recursive = true,
-			// Mi lista: también los capítulos marcados con ♥ (como en el Roku y la web)
+			// Favoritos: también los capítulos marcados con ♥ (como en el Roku y la web); salen de uno en uno por serie
+			// (ver favoritesPerSeries en ItemRowAdapterHelper)
 			includeItemTypes = if (favoritesOnly && BaseItemKind.SERIES in HomeKind.itemTypes()) HomeKind.itemTypes() + BaseItemKind.EPISODE else HomeKind.itemTypes(),
 			isPlayed = if (unwatchedOnly) false else null,
 			isFavorite = if (favoritesOnly) true else null,
+			// Pendientes («Para ver luego») se guarda como «me gusta» de Jellyfin
+			filters = if (laterOnly) setOf(ItemFilter.LIKES) else null,
 			startIndex = startIndex,
 			genres = genres,
 			// Courses and home videos have no rating: they never get recommended
@@ -108,7 +113,7 @@ class HomeFragmentHelper(
 			sortOrder = setOf(SortOrder.DESCENDING),
 			fields = ItemRepository.browseFields,
 			imageTypeLimit = 1,
-			limit = if (favoritesOnly) 100 else ITEM_LIMIT_FOR_YOU,
+			limit = if (favoritesOnly || laterOnly) 100 else ITEM_LIMIT_FOR_YOU,
 			enableTotalRecordCount = false,
 		)
 

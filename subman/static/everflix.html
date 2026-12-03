@@ -420,6 +420,7 @@ const ICO = {
   right: '<path d="m9 18 6-6-6-6"/>',
   back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
   info: '<circle cx="12" cy="12" r="9.5"/><path d="M12 16v-4M12 8h.01"/>',
+  clock: '<circle cx="12" cy="12" r="9.5"/><path d="M12 7v5l3.5 2"/>',
   back10: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.5" font-size="7.5" text-anchor="middle" fill="currentColor" stroke="none" font-weight="800" font-family="Archivo">10</text>',
   fwd10: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.5" font-size="7.5" text-anchor="middle" fill="currentColor" stroke="none" font-weight="800" font-family="Archivo">10</text>',
   next: '<path d="M5 4v16l11-8z" fill="currentColor" stroke="none"/><path d="M19 4v16"/>',
@@ -650,13 +651,17 @@ window.addEventListener("hashchange", route);
 async function homeRows() {
   const common = {Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false};
   const forYou = {Recursive: true, IncludeItemTypes: "Series,Movie", SortOrder: "Descending", Limit: 30, ...common};
-  const [resume, next, latest, mine, played] = await Promise.all([
+  const [resume, next, latest, mine, played, recentEp, later] = await Promise.all([
     jf(`/Users/${U()}/Items/Resume`, {MediaTypes: "Video", Limit: 30, ...common}).catch(() => null),
     jf("/Shows/NextUp", {UserId: U(), Limit: 30, EnableResumable: false, EnableRewatching: false, ...common}).catch(() => null),
     jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated"}).catch(() => null),
-    // Mi lista: también los capítulos marcados con ♥ y hasta 100, para que no se quede nada fuera
+    // Favoritos: lo marcado con ♥ (también capítulos) y hasta 100, para que no se quede nada fuera
     jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated", IsFavorite: true, IncludeItemTypes: "Series,Movie,Episode", Limit: 100}).catch(() => null),
-    jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: "Movie,Episode", IsPlayed: true, SortBy: "DatePlayed", SortOrder: "Descending", Limit: 80, Fields: "Genres", EnableTotalRecordCount: false}).catch(() => null)]);
+    jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: "Movie,Episode", IsPlayed: true, SortBy: "DatePlayed", SortOrder: "Descending", Limit: 80, Fields: "Genres", EnableTotalRecordCount: false}).catch(() => null),
+    // los últimos capítulos que tocaste (vistos o a medias), para saber por dónde vas en cada serie de Favoritos
+    jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: "Episode", SortBy: "DatePlayed", SortOrder: "Descending", Limit: 300, EnableImages: false, EnableTotalRecordCount: false}).catch(() => null),
+    // Pendientes: lo marcado «Para ver luego» que aún no has visto
+    jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated", Filters: "Likes", IsPlayed: false, Limit: 100}).catch(() => null)]);
   // Recomendado: de los géneros de lo que más ves, bien valorado y al azar, para que cambie cada vez
   const p = {...forYou, IsPlayed: false, SortBy: "Random", MinCommunityRating: 0.1};
   const genres = await favouriteGenres((played || {}).Items || []);
@@ -665,8 +670,32 @@ async function homeRows() {
   if (skip.length) p.ExcludeItemIds = skip.join(",");
   const rec = await jf(`/Users/${U()}/Items`, p).catch(() => null);
   const L = x => (x && x.Items) || [];
+  const favs = await favoritesPerSeries(L(mine), [...L(resume), ...L(recentEp)]);
   return [["Continuar viendo", withNextUp(latestPerSeries(L(resume), (played || {}).Items || []), L(next), (played || {}).Items || [])], ["Recomendado para ti", L(rec)],
-          ["Lo último en tu biblioteca", L(latest)], ["Mi lista", L(mine)]].filter(r => r[1].length);
+          ["Lo último en tu biblioteca", L(latest)], [TAB_NAMES.fav, favs, "fav"], [TAB_NAMES.later, L(later), "later"]].filter(r => r[1].length);
+}
+// Favoritos: una sola tarjeta por serie, con el último capítulo que viste de ella (si no has visto ninguno, la serie
+// o el capítulo marcado); lo que tocaste hace menos, primero
+async function favoritesPerSeries(favs, touched) {
+  const last = {};
+  touched.forEach(e => { const d = (e.UserData || {}).LastPlayedDate;
+    if (e.SeriesId && d && (!last[e.SeriesId] || d > last[e.SeriesId].d)) last[e.SeriesId] = {d, id: e.Id}; });
+  const seen = new Set(), out = [];
+  favs.forEach(it => {
+    if (it.Type === "Movie") return out.push({it, d: (it.UserData || {}).LastPlayedDate || ""});
+    const sid = it.Type === "Series" ? it.Id : it.SeriesId;
+    if (!sid) return out.push({it, d: ""});
+    if (seen.has(sid)) return;
+    seen.add(sid);
+    out.push(last[sid] ? {it, d: last[sid].d, want: last[sid].id} : {it, d: ""});
+  });
+  const ids = out.filter(x => x.want).map(x => x.want);
+  if (ids.length) {
+    const r = await jf(`/Users/${U()}/Items`, {Ids: ids.join(","), Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false}).catch(() => null);
+    const byId = {}; ((r && r.Items) || []).forEach(e => byId[e.Id] = e);
+    out.forEach(x => { if (x.want && byId[x.want]) x.it = byId[x.want]; });
+  }
+  return out.map((x, i) => [x, i]).sort((a, b) => a[0].d < b[0].d ? 1 : a[0].d > b[0].d ? -1 : a[1] - b[1]).map(x => x[0].it);
 }
 // Continuar viendo: de cada serie solo el capítulo a medias más reciente (Perfil → ajuste; activado por defecto)
 function resumeLatest() { try { return localStorage.getItem("efResumeLatest") !== "0"; } catch (e) { return true; } }
@@ -747,18 +776,21 @@ function paintHero(el, it) {
     go(`#/ver/${it.Id}`);
   });
 }
-// Menú de arriba: Explorar (todo mezclado), Series o Películas; se recuerda en este navegador
-const KINDS = [["all", "Explorar"], ["tv", "TV Shows"], ["movie", "Películas"]];
+// Menú de arriba: Explorar (todo mezclado), Series, Películas, Favoritos (♥) o Pendientes (para ver luego); se recuerda en este navegador
+const TAB_NAMES = {fav: "Favoritos", later: "Pendientes"};
+const KINDS = [["all", "Explorar"], ["tv", "TV Shows"], ["movie", "Películas"], ["fav", TAB_NAMES.fav], ["later", TAB_NAMES.later]];
 let homeKind = (() => { try { return localStorage.getItem("efKind") || "all"; } catch (e) { return "all"; } })();
 const kindOf = it => it.Type === "Movie" ? "movie" : ["Series", "Season", "Episode"].includes(it.Type) ? "tv" : "";
-const keepKind = it => homeKind === "all" || kindOf(it) === homeKind;
+const listTab = () => homeKind === "fav" || homeKind === "later";
+const keepKind = it => homeKind === "all" || listTab() || kindOf(it) === homeKind;
 async function pageHome(main, live) {
   const rows = await homeRows();
   if (!live()) return;
   let extra = null;  // lo de fuera (estrenos, plataformas) llega después: Videotecario tarda más en prepararlo
   const paint = () => {
-    const mine = rows.map(([t, items]) => [t, items.filter(keepKind)]).filter(r => r[1].length);
-    const more = ((extra && extra.ok && extra.rows) || []).map(r => [r.title, (r.items || []).map(suggestionItem).filter(keepKind)]).filter(r => r[1].length);
+    // Favoritos y Pendientes: sólo su fila; las demás pestañas, todo menos esas dos
+    const mine = rows.filter(r => listTab() ? r[2] === homeKind : !r[2]).map(([t, items]) => [t, items.filter(keepKind)]).filter(r => r[1].length);
+    const more = listTab() ? [] : ((extra && extra.ok && extra.rows) || []).map(r => [r.title, (r.items || []).map(suggestionItem).filter(keepKind)]).filter(r => r[1].length);
     // arriba lo que hay en la biblioteca; debajo de la barra, lo que aún no hay
     const divider = more.length ? `<div class="addsec"><span>Añadir contenido</span></div>` : "";
     main.innerHTML = `<div id="mobileTop"><img src="/everflix/logo-full.png" alt="Everflix"></div>
@@ -770,7 +802,8 @@ async function pageHome(main, live) {
       paint(); const b = main.querySelector(`.kindnav a[data-kind="${homeKind}"]`); if (b) b.focus();
     });
     const first = (mine[0] || more[0] || [])[1]?.[0];
-    if (first) paintHero($("#hero"), first); else $("#hero").innerHTML = `<h1>Everflix</h1><p class="ov">Aún no hay nada aquí.</p>`;
+    const none = homeKind === "fav" ? "Aún no tienes favoritos: márcalos con ♥ en la ficha." : homeKind === "later" ? "Nada pendiente: en la ficha, «Para ver luego» lo guarda aquí." : "Aún no hay nada aquí.";
+    if (first) paintHero($("#hero"), first); else $("#hero").innerHTML = `<h1>${listTab() ? esc(TAB_NAMES[homeKind]) : "Everflix"}</h1><p class="ov">${esc(none)}</p>`;
     $("#rows").innerHTML = mine.map(([t, items]) => rowHtml(t, items)).join("") + divider + more.map(([t, items]) => rowHtml(t, items)).join("");
     wireCards($("#rows"), it => paintHero($("#hero"), it));
   };
@@ -1013,7 +1046,8 @@ function paintDetails() {
       <button class="tile play" data-k="play">${ico("play")}${esc(label)}</button>
       ${canResume ? `<button class="tile" data-k="restart" data-h="Ver desde el principio">${ico("restart")}Inicio</button>` : ""}
       <button class="tile ${ud.Played ? "sel" : ""}" data-k="played" data-h="${ud.Played ? "Visto · pulsa para desmarcar" : "Marcar como visto"}">${ico("check")}Visto</button>
-      <button class="tile ${ud.IsFavorite ? "sel" : ""}" data-k="favorite" data-h="${ud.IsFavorite ? "En mi lista · pulsa para quitar" : "Añadir a mi lista"}">${ico(ud.IsFavorite ? "heartFull" : "heart")}Mi lista</button>
+      <button class="tile ${ud.IsFavorite ? "sel" : ""}" data-k="favorite" data-h="${ud.IsFavorite ? "En Favoritos · pulsa para quitar" : "Añadir a Favoritos"}">${ico(ud.IsFavorite ? "heartFull" : "heart")}Favorito</button>
+      ${ud.Played ? "" : `<button class="tile ${ud.Likes ? "sel" : ""}" data-k="later" data-h="${ud.Likes ? `En ${TAB_NAMES.later} · pulsa para quitar` : `Guardar en ${TAB_NAMES.later} para verla más tarde`}">${ico(ud.Likes ? "check" : "clock")}Para ver luego</button>`}
       ${det.rateRef ? `<button class="tile ${rateText !== "Calificar" ? "sel" : ""}" data-k="rate" data-h="Califica para mejorar tus recomendaciones">${ico("star")}${esc(rateText)}</button>` : ""}
       ${det.rateRef ? `<button class="tile ${det.following ? "sel" : ""}" data-k="follow" data-h="${det.following ? "Siguiendo: lo nuevo se baja solo · pulsa para dejar de seguir" : it.Type === "Series" ? "Bajar solos los capítulos y temporadas nuevas" : "Bajar sola la próxima parte de la saga"}">${ico(det.following ? "check" : "plus")}${det.following ? "Siguiendo" : "Seguir"}</button>` : ""}
       ${det.rateRef && it.Type === "Series" ? `<button class="tile" data-k="more" data-h="Vuelve a buscar la serie y baja sólo los capítulos que te faltan">${ico("plus")}Buscar capítulos nuevos</button>` : ""}
@@ -1040,7 +1074,15 @@ async function detailAction(k, target) {
     const on = !(it.UserData || {}).IsFavorite;
     await jf(`/Users/${U()}/FavoriteItems/${it.Id}`, null, on ? "POST" : "DELETE");
     it.UserData = {...(it.UserData || {}), IsFavorite: on};
-    toast(on ? "Añadida a Mi lista" : "Quitada de Mi lista");
+    toast(on ? "Añadida a Favoritos" : "Quitada de Favoritos");
+    return paintDetails();
+  }
+  if (k === "later") {  // se guarda como «me gusta» de Jellyfin, que Everflix no usa para nada más
+    const on = !(it.UserData || {}).Likes;
+    if (on) await jf(`/UserItems/${it.Id}/Rating`, {userId: U(), likes: true}, "POST");
+    else await jf(`/UserItems/${it.Id}/Rating`, {userId: U()}, "DELETE");
+    it.UserData = {...(it.UserData || {}), Likes: on ? true : undefined};
+    toast(on ? `Guardada en ${TAB_NAMES.later}` : `Quitada de ${TAB_NAMES.later}`);
     return paintDetails();
   }
   if (k === "rate") {

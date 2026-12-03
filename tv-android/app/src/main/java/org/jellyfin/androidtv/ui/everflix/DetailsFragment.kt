@@ -218,6 +218,8 @@ private fun DetailsScreen(id: UUID) {
 	val canResume = (target.userData?.playbackPositionTicks ?: 0L) > 0L
 	val played = current.userData?.played == true
 	val favorite = current.userData?.isFavorite == true
+	// Pendientes («Para ver luego») se guarda como «me gusta» de Jellyfin, que Everflix no usa para nada más
+	val later = current.userData?.likes == true
 
 	val streams = target.mediaSources?.firstOrNull()?.mediaStreams.orEmpty()
 	val audios = streams.filter { it.type == MediaStreamType.AUDIO }.mapNotNull { it.language }.distinct()
@@ -278,15 +280,35 @@ private fun DetailsScreen(id: UUID) {
 					else -> "Reproducir"
 				}
 				GlassTile("▶", label, primary = true, modifier = Modifier.focusRequester(playButton), onFocus = { hint = "" }) { play(target.id) }
+				// el selector de temporada, justo después de «Ver»
+				if (seasons.isNotEmpty()) {
+					val name = seasons.firstOrNull { it.id == season }?.name ?: "Temporada"
+					GlassTile("⌄", name.replace(Regex("^Temporada ", RegexOption.IGNORE_CASE), "Temp. "), onFocus = { hint = "${episodes.size} episodios · elige temporada" }) {
+						if (seasons.size > 1) panel = "season"
+					}
+				}
 				if (canResume) GlassTile("↺", "Inicio", onFocus = { hint = "Ver desde el principio" }) { play(target.id, fromStart = true) }
 				GlassTile("✓", "Visto", selected = played, onFocus = { hint = if (played) "Visto · pulsa para desmarcar" else "Marcar como visto" }) {
 					scope.launch {
 						runCatching { mutations.setPlayed(current.id, !played) }.onSuccess { data -> item = current.copy(userData = data) }
 					}
 				}
-				GlassTile(if (favorite) "♥" else "♡", "Mi lista", selected = favorite, onFocus = { hint = if (favorite) "En mi lista · pulsa para quitar" else "Añadir a mi lista" }) {
+				GlassTile(if (favorite) "♥" else "♡", "Favorito", selected = favorite, onFocus = { hint = if (favorite) "En Favoritos · pulsa para quitar" else "Añadir a Favoritos" }) {
 					scope.launch {
 						runCatching { mutations.setFavorite(current.id, !favorite) }.onSuccess { data -> item = current.copy(userData = data) }
+					}
+				}
+				// sólo para lo que aún no has visto (o si ya estaba guardado, para poder quitarlo)
+				if (!played || later) GlassTile(if (later) "✓" else "🕒", "Para ver luego", selected = later, onFocus = {
+					hint = if (later) "En Pendientes · pulsa para quitar" else "Guardar en Pendientes para verla más tarde"
+				}) {
+					scope.launch {
+						runCatching {
+							withContext(Dispatchers.IO) {
+								if (later) api.userLibraryApi.deleteUserItemRating(current.id).content
+								else api.userLibraryApi.updateUserItemRating(current.id, likes = true).content
+							}
+						}.onSuccess { data -> item = current.copy(userData = data) }
 					}
 				}
 				if (canRate) GlassTile("★", RATINGS[rating] ?: "Calificar", selected = RATINGS.containsKey(rating), onFocus = { hint = "Califica para mejorar tus recomendaciones" }) { panel = "rate" }
@@ -325,12 +347,6 @@ private fun DetailsScreen(id: UUID) {
 						if (subs.isNotEmpty()) (if (subLang.isNullOrEmpty()) "Sin subtítulos" else "Sub. " + langName(subLang!!)) else null,
 					).joinToString(" · ")
 				}) { panel = "langs" }
-				if (seasons.isNotEmpty()) {
-					val name = seasons.firstOrNull { it.id == season }?.name ?: "Temporada"
-					GlassTile("⌄", name.replace(Regex("^Temporada ", RegexOption.IGNORE_CASE), "Temp. "), onFocus = { hint = "${episodes.size} episodios · elige temporada" }) {
-						if (seasons.size > 1) panel = "season"
-					}
-				}
 			}
 			Text(hint, color = Ink.copy(alpha = 0.6f), fontSize = 13.sp, fontWeight = FontWeight.W600, modifier = Modifier.padding(top = 10.dp).height(18.dp))
 

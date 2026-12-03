@@ -33,10 +33,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.sdk.model.api.BaseItemKind
 
-/** Everflix: what the home shows. "all" = Explorar (todo mezclado), "tv" = Series, "movie" = Películas. */
+/**
+ * Everflix: what the home shows. "all" = Explorar (todo mezclado), "tv" = Series, "movie" = Películas,
+ * "fav" = Favoritos (lo marcado con ♥), "later" = Pendientes (lo guardado «Para ver luego»).
+ */
 object HomeKind {
 	val value = MutableStateFlow("all")
-	val kinds = listOf("all" to "Explorar", "tv" to "TV Shows", "movie" to "Películas")
+	val kinds = listOf("all" to "Explorar", "tv" to "TV Shows", "movie" to "Películas", "fav" to "Favoritos", "later" to "Pendientes")
 
 	fun itemTypes(): Set<BaseItemKind> = when (value.value) {
 		"tv" -> setOf(BaseItemKind.SERIES)
@@ -45,18 +48,23 @@ object HomeKind {
 	}
 
 	fun keeps(kind: String) = value.value == "all" || value.value == kind
+
+	val favorites get() = value.value == "fav"
+	val later get() = value.value == "later"
+	/** Favoritos o Pendientes: una sola fila, sin lo demás de Inicio */
+	val listTab get() = favorites || later
 }
 
 /** Menú minimalista de arriba: texto con subrayado, no botones. */
 @Composable
-fun HomeKindMenu(modifier: Modifier = Modifier, selected: String? = null, onPick: ((String) -> Unit)? = null) {
+fun HomeKindMenu(modifier: Modifier = Modifier, selected: String? = null, onPick: ((String) -> Unit)? = null, showFavorites: Boolean = true) {
 	val homeCurrent by HomeKind.value.collectAsState()
 	val current = selected ?: homeCurrent
-	// Centrado arriba, con una línea fina debajo de las tres palabras
+	// Centrado arriba, con una línea fina debajo de las palabras
 	Box(modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
 	Column(Modifier.width(IntrinsicSize.Max)) {
 	Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-		for ((kind, label) in HomeKind.kinds) {
+		for ((kind, label) in HomeKind.kinds.filter { showFavorites || (it.first != "fav" && it.first != "later") }) {
 			val source = remember { MutableInteractionSource() }
 			val focused by source.collectIsFocusedAsState()
 			val on = kind == current

@@ -241,7 +241,7 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 			)
 
 			Column(Modifier.fillMaxSize()) {
-				if (mood != null) org.jellyfin.androidtv.ui.home.HomeKindMenu(selected = moodKind, onPick = { moodKind = it })
+				if (mood != null) org.jellyfin.androidtv.ui.home.HomeKindMenu(selected = moodKind, onPick = { moodKind = it }, showFavorites = false)
 				Box(Modifier.fillMaxWidth().height(300.dp).padding(start = 24.dp, top = 36.dp)) {
 					current?.let { HeroDetails(it, preview = true) }
 				}

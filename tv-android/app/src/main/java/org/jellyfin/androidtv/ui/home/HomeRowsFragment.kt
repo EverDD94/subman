@@ -121,18 +121,25 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 
 			// Everflix home: what you're watching, picks from your library by what you watch most,
 			// what just arrived, and then what's out there that you may not have yet
-			rows.add(helper.loadResumeVideo())
-			// "Siguiente" now lives inside "Continuar viendo" (one entry per series)
-			// Remembered from last time so the home screen never waits for it; refreshed in the background
-			val topGenres = lastGenres ?: kotlinx.coroutines.withTimeoutOrNull(1500) { runCatching { helper.favouriteGenres(api) }.getOrNull() }.orEmpty()
-			if (lastGenres != null) launch { runCatching { helper.favouriteGenres(api) }.onSuccess { lastGenres = it } }
-			else lastGenres = topGenres.takeIf { it.isNotEmpty() }
-			if (topGenres.isNotEmpty()) rows.add(helper.loadForYou("Recomendado para ti", ItemSortBy.RANDOM, unwatchedOnly = true, genres = topGenres, minRating = 6.0))
-			// Without a viewing history: random picks of what you haven't seen (changes every load)
-			else rows.add(helper.loadForYou("Recomendado para ti", ItemSortBy.RANDOM, unwatchedOnly = true, ratedOnly = true))
-			rows.add(helper.loadForYou("Lo último en tu biblioteca", ItemSortBy.DATE_CREATED, unwatchedOnly = false))
-			rows.add(helper.loadForYou("Mi lista", ItemSortBy.DATE_CREATED, favoritesOnly = true))
-			if (currentUser.policy?.enableLiveTvAccess == true && HomeSectionType.LIVE_TV in homesections) {
+			// Everflix: Favoritos (menú de arriba) muestra solo lo marcado con ♥, una tarjeta por serie;
+			// Pendientes, lo guardado «Para ver luego» que aún no has visto
+			if (HomeKind.favorites) {
+				rows.add(helper.loadForYou("Favoritos", ItemSortBy.DATE_CREATED, favoritesOnly = true))
+			} else if (HomeKind.later) {
+				rows.add(helper.loadForYou("Pendientes", ItemSortBy.DATE_CREATED, unwatchedOnly = true, laterOnly = true))
+			} else {
+				rows.add(helper.loadResumeVideo())
+				// "Siguiente" now lives inside "Continuar viendo" (one entry per series)
+				// Remembered from last time so the home screen never waits for it; refreshed in the background
+				val topGenres = lastGenres ?: kotlinx.coroutines.withTimeoutOrNull(1500) { runCatching { helper.favouriteGenres(api) }.getOrNull() }.orEmpty()
+				if (lastGenres != null) launch { runCatching { helper.favouriteGenres(api) }.onSuccess { lastGenres = it } }
+				else lastGenres = topGenres.takeIf { it.isNotEmpty() }
+				if (topGenres.isNotEmpty()) rows.add(helper.loadForYou("Recomendado para ti", ItemSortBy.RANDOM, unwatchedOnly = true, genres = topGenres, minRating = 6.0))
+				// Without a viewing history: random picks of what you haven't seen (changes every load)
+				else rows.add(helper.loadForYou("Recomendado para ti", ItemSortBy.RANDOM, unwatchedOnly = true, ratedOnly = true))
+				rows.add(helper.loadForYou("Lo último en tu biblioteca", ItemSortBy.DATE_CREATED, unwatchedOnly = false))
+			}
+			if (!HomeKind.listTab && currentUser.policy?.enableLiveTvAccess == true && HomeSectionType.LIVE_TV in homesections) {
 				rows.add(HomeFragmentLiveTVRow(requireActivity(), userRepository))
 				rows.add(helper.loadOnNow())
 			}
@@ -160,6 +167,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			}
 
 			// Rows from outside the library come last and load after the rest, so they never slow the home screen down
+			if (HomeKind.listTab) return@launch
 			val admin = currentUser.policy?.isAdministrator == true
 			val videotecario = Videotecario(api.baseUrl, api.accessToken)
 			// The first time Videotecario may still be preparing these rows: try again once

@@ -31,6 +31,9 @@ import org.jellyfin.androidtv.ui.playback.overlay.action.ChannelBarChannelAction
 import org.jellyfin.androidtv.ui.playback.overlay.action.ChapterAction;
 import org.jellyfin.androidtv.ui.playback.overlay.action.ClosedCaptionsAction;
 import org.jellyfin.androidtv.ui.playback.overlay.action.CustomAction;
+import org.jellyfin.androidtv.ui.playback.overlay.action.EfCastAction;
+import org.jellyfin.androidtv.ui.playback.overlay.action.EfDetailsAction;
+import org.jellyfin.androidtv.ui.playback.overlay.action.EfOverviewAction;
 import org.jellyfin.androidtv.ui.playback.overlay.action.FastForwardAction;
 import org.jellyfin.androidtv.ui.playback.overlay.action.GuideAction;
 import org.jellyfin.androidtv.ui.playback.overlay.action.PlayPauseAction;
@@ -63,6 +66,9 @@ public class CustomPlaybackTransportControlGlue extends PlaybackTransportControl
     private PlaybackSpeedAction playbackSpeedAction;
     private ZoomAction zoomAction;
     private ChapterAction chapterAction;
+    private EfDetailsAction efDetailsAction;
+    private EfOverviewAction efOverviewAction;
+    private EfCastAction efCastAction;
 
     // TV actions
     private PreviousLiveTvChannelAction previousLiveTvChannelAction;
@@ -114,6 +120,9 @@ public class CustomPlaybackTransportControlGlue extends PlaybackTransportControl
         selectAudioAction.dismissPopup();
         selectQualityAction.dismissPopup();
         zoomAction.dismissPopup();
+        efDetailsAction.dismissPopup();
+        efOverviewAction.dismissPopup();
+        efCastAction.dismissPopup();
 
         super.onDetachedFromHost();
     }
@@ -206,6 +215,13 @@ public class CustomPlaybackTransportControlGlue extends PlaybackTransportControl
         zoomAction = new ZoomAction(context, this);
         zoomAction.setLabels(new String[]{context.getString(R.string.lbl_zoom)});
         chapterAction = new ChapterAction(context, this);
+        // Everflix: the Roku player's «Detalles», «Sinopsis» and «Reparto» pills
+        efDetailsAction = new EfDetailsAction(context, this);
+        efDetailsAction.setLabels(new String[]{"Detalles"});
+        efOverviewAction = new EfOverviewAction(context, this);
+        efOverviewAction.setLabels(new String[]{"Sinopsis"});
+        efCastAction = new EfCastAction(context, this);
+        efCastAction.setLabels(new String[]{"Reparto"});
         chapterAction.setLabels(new String[]{context.getString(R.string.lbl_chapters)});
 
         previousLiveTvChannelAction = new PreviousLiveTvChannelAction(context, this);
@@ -275,6 +291,12 @@ public class CustomPlaybackTransportControlGlue extends PlaybackTransportControl
 
         if (playerAdapter.hasPreviousItem()) {
             secondaryActionsAdapter.add(skipPreviousAction);
+        }
+
+        if (!playerAdapter.isLiveTv()) {
+            secondaryActionsAdapter.add(efDetailsAction);
+            secondaryActionsAdapter.add(efOverviewAction);
+            secondaryActionsAdapter.add(efCastAction);
         }
 
         if (playerAdapter.hasChapters()) {

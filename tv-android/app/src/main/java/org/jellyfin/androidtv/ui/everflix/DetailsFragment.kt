@@ -481,7 +481,9 @@ private fun GlassTile(icon: String, label: String, primary: Boolean = false, sel
 private val SPANISH = setOf("spa", "es", "esp")
 
 /** Same language even if one file says "fre" and another "fra". */
-private fun sameLang(a: String, b: String) = a.equals(b, true) || langName(a) == langName(b)
+private fun sameLang(a: String, b: String) = efSameLang(a, b)
+
+internal fun efSameLang(a: String, b: String) = a.equals(b, true) || langName(a) == langName(b)
 
 private fun langName(code: String): String = when (code.lowercase()) {
 	"spa", "es", "esp" -> "Español"

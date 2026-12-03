@@ -1710,23 +1710,38 @@ function countdownNext() {
 function playNext() { if (!P || !P.next) return toast("No hay siguiente capítulo"); const id = P.next.Id; report("Stopped"); location.replace(`#/ver/${id}`); }
 async function ended() {
   report("Stopped");
-  if (P.next) return countdownNext();
-  // al terminar una película: calificar (como en la tele), sólo el administrador
-  const it = P.item, tmdb = (it.ProviderIds || {}).Tmdb;
-  if (ADMIN && it.Type === "Movie" && tmdb) {
-    const box = document.createElement("div");
-    box.className = "pl-rate";
-    box.innerHTML = `<div class="box"><h3>¿Qué te ha parecido ${esc(it.Name)}?</h3><div class="acts" style="justify-content:center">
-      <button class="btn" data-r="2">${ico("heart")}Me encanta</button><button class="btn" data-r="1">Me gusta</button><button class="btn" data-r="-1">No me gusta</button><button class="btn" data-r="x">Ahora no</button></div></div>`;
-    box.onclick = async e => {
-      const b = e.target.closest("[data-r]"); if (!b) return;
-      if (b.dataset.r !== "x") { await vt("/api/pedir/rate", {kind: "movie", tmdb, title: it.Name, year: it.ProductionYear, rating: +b.dataset.r}); toast("Gracias: mejora tus recomendaciones"); }
-      history.back();
-    };
-    $("#player").appendChild(box);
-    return;
-  }
-  history.back();
+  const it = P.item, after = () => { if (P && P.next) countdownNext(); else history.back(); };
+  // «¿Qué te pareció?» sólo al terminar una película o una temporada, y una vez por título (sólo el administrador)
+  const ref = ADMIN ? await finishedRef(it).catch(() => null) : null;
+  if (!ref) return after();
+  const box = document.createElement("div");
+  box.className = "pl-rate";
+  box.innerHTML = `<div class="box"><h3>¿Qué te pareció ${esc(ref.title)}?</h3><div class="acts" style="justify-content:center">
+    <button class="btn" data-r="2">${ico("heart")}Me encanta</button><button class="btn" data-r="1">Me gusta</button><button class="btn" data-r="-1">No me gusta</button><button class="btn" data-r="x">Quitar calificación</button><button class="btn" data-r="">Ahora no</button></div></div>`;
+  box.onclick = async e => {
+    const b = e.target.closest("[data-r]"); if (!b) return;
+    box.remove();
+    if (b.dataset.r) { await vt("/api/pedir/rate", {...ref, rating: b.dataset.r === "x" ? null : +b.dataset.r}); if (b.dataset.r !== "x") toast("Gracias: mejora tus recomendaciones"); }
+    after();
+  };
+  $("#player").appendChild(box);
+}
+// Qué calificar al acabar este vídeo: la película, o la serie si con este capítulo se completa la temporada.
+// null si no toca o si ya se calificó alguna vez (aunque fuera «Quitar calificación»).
+async function finishedRef(it) {
+  let src = it;
+  if (it.Type === "Episode") {
+    const eps = await jf(`/Shows/${it.SeriesId}/Episodes`, {UserId: U(), SeasonId: it.SeasonId});
+    const list = eps.Items || [];
+    if (!list.length || list.some(e => e.Id !== it.Id && !(e.UserData || {}).Played)) return null;
+    src = await jf(`/Users/${U()}/Items/${it.SeriesId}`);
+  } else if (it.Type !== "Movie") return null;
+  const tmdb = (src.ProviderIds || {}).Tmdb;
+  if (!tmdb) return null;
+  const kind = src.Type === "Series" ? "tv" : "movie";
+  const r = await vt(`/api/pedir/rating?kind=${kind}&tmdb=${tmdb}`);
+  if (!r.ok || r.asked || (r.rating != null && r.rating !== 0)) return null;
+  return {kind, tmdb, title: src.Name, year: src.ProductionYear};
 }
 function closePlayer(silent) {
   const el = $("#player");

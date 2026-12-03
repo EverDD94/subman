@@ -42,7 +42,9 @@ sub init()
     m.moreTask.observeField("result", "onMore")
     m.moreState = ""
     m.cameBack = false
-    m.asked = {}
+    m.asked = false
+    m.finishedTask = CreateObject("roSGNode", "EfTask")
+    m.finishedTask.observeField("result", "onFinished")
     m.userDataTask = CreateObject("roSGNode", "EfTask")
     m.userDataTask.observeField("result", "onUserData")
 
@@ -537,6 +539,7 @@ sub onPicked()
         value = invalid
         if key <> "x" then value = key.ToInt()
         m.rating = value
+        m.asked = true
         body = { kind: m.rateRef.kind, tmdb: m.rateRef.tmdb, rating: value, title: m.rateRef.title }
         if isValid(m.rateRef.year) then body.year = m.rateRef.year
         m.rateTask.job = "vt"
@@ -633,6 +636,7 @@ end function
 sub loadRating()
     m.rateRef = invalid
     m.rating = invalid
+    m.asked = false
     if not ef.isAdmin() then return
     item = m.data.item
     kind = ""
@@ -669,15 +673,30 @@ sub onRating()
     end if
     buildButtons()
     layout()
-    ' Just watched something not rated yet: ask once
+    ' Al volver del reproductor: sólo si se acaba de terminar la película o una temporada,
+    ' y una sola vez por título (si ya se calificó o se quitó, no vuelve a salir)
     if m.cameBack and isValid(m.rateRef)
         m.cameBack = false
-        id = m.rateRef.kind + m.rateRef.tmdb.ToStr()
-        if (not isValid(m.rating) or m.rating = 0) and not m.asked.DoesExist(id)
-            m.asked[id] = true
-            openRatePicker()
+        if r.ok = true and isValid(r.data)
+            asked = r.data.LookupCI("asked")
+            if isValid(asked) and asked = true then m.asked = true
+        end if
+        if not m.asked
+            src = m.data.item
+            if isValid(m.data.series) then src = m.data.series
+            m.finishedTask.job = "finished"
+            m.finishedTask.args = { id: src.Id }
+            m.finishedTask.control = "STOP"
+            m.finishedTask.control = "RUN"
         end if
     end if
+end sub
+
+sub onFinished()
+    r = m.finishedTask.result
+    if not isValid(r) or r.finished <> true or not isValid(m.rateRef) or m.asked or m.picker.visible then return
+    m.asked = true
+    openRatePicker()
 end sub
 
 sub openRatePicker()

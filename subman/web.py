@@ -2629,7 +2629,9 @@ class App:
             return {"ok": False, "error": "sólo para el administrador"}
         def get(d):
             m = d.marks().get((kind, int(tmdb or 0)))
-            return {"rating": m["rating"] if m else None}
+            r = m["rating"] if m else None
+            # asked: ya se calificó (o se quitó) alguna vez → al terminar no se vuelve a preguntar
+            return {"rating": r, "asked": r not in (None, 0) or d.rate_asked(kind, int(tmdb or 0))}
         return self._dsc(get)
 
     def tv_rate(self, u: dict, b: dict) -> dict:
@@ -2639,7 +2641,11 @@ class App:
         for k in ("title", "year"):
             if b.get(k):
                 item[k] = b[k]
-        return self._dsc(lambda d: (d.mark(item, rating=b.get("rating")), {"rating": b.get("rating")})[1])
+        def rate(d):
+            d.mark(item, rating=b.get("rating"))
+            d.set_rate_asked(item["kind"], item["tmdb"])
+            return {"rating": b.get("rating")}
+        return self._dsc(rate)
 
     def _dsc(self, fn) -> dict:
         try:

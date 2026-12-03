@@ -53,6 +53,8 @@ sub doJob()
         r = saveLangPrefs(a.prefs)
     else if job = "me"
         r = { user: ef.getJellyfin(`Users/${efUid()}`) }
+    else if job = "finished"
+        r = { finished: justFinished(a.id) }
     end if
     m.top.result = r
 end sub
@@ -534,6 +536,35 @@ function fzScore(q as string, title as string) as float
         if d <= fzAllowed(Len(qc)) then return 1 - d * 0.1
     end if
     return 0
+end function
+
+'  ¿Se acaba de terminar una película o una temporada entera? (para «¿Qué te pareció?»)
+' id: la película o la serie. Cuenta lo visto en las últimas 3 horas.
+function justFinished(id as string) as boolean
+    item = ef.getJellyfin(`Users/${efUid()}/Items/${id}`)
+    if not isValid(item) then return false
+    if item.Type = "Movie" then return recentlyPlayed(item)
+    if item.Type <> "Series" then return false
+    last = listOf(ef.getJellyfin(`Users/${efUid()}/Items`, { ParentId: id, Recursive: true, IncludeItemTypes: "Episode", IsPlayed: true, SortBy: "DatePlayed", SortOrder: "Descending", Limit: 1 }))
+    if last.count() = 0 or not recentlyPlayed(last[0]) then return false
+    seasonId = last[0].LookupCI("SeasonId")
+    if not isValid(seasonId) then return false
+    eps = listOf(ef.getJellyfin(`Shows/${id}/Episodes`, { UserId: efUid(), SeasonId: seasonId }))
+    if eps.count() = 0 then return false
+    for each e in eps
+        ud = e.LookupCI("UserData")
+        if not isValid(ud) or ud.Played <> true then return false
+    end for
+    return true
+end function
+
+function recentlyPlayed(item as object) as boolean
+    ud = item.LookupCI("UserData")
+    if not isValid(ud) or ud.Played <> true or not isValid(ud.LastPlayedDate) then return false
+    d = CreateObject("roDateTime")
+    now = d.AsSeconds()
+    d.FromISO8601String(ud.LastPlayedDate)
+    return now - d.AsSeconds() < 3 * 3600
 end function
 
 function setUserData(path as string, value as boolean) as object

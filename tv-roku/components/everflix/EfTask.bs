@@ -90,6 +90,9 @@ function loadHome() as object
     latest.Append(forYou)
     mine = { SortBy: "DateCreated", IsFavorite: true }
     mine.Append(forYou)
+    ' Mi lista: también los capítulos marcados con ♥ y hasta 100, para que no se quede nada fuera
+    mine.IncludeItemTypes = "Series,Movie,Episode"
+    mine.Limit = 100
     got = getJellyfinAll([
         [`Users/${efUid()}/Items/Resume`, resume],
         ["Shows/NextUp", nextUp],

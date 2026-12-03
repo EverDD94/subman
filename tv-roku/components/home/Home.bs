@@ -40,6 +40,8 @@ sub init()
     m.reloadFocus = false
     m.reloading = false
     m.lastFocus = invalid
+    m.clock = CreateObject("roTimespan")
+    m.renderedAt = 0
     m.askTask = CreateObject("roSGNode", "EfTask")
     m.askTask.observeField("result", "onAsked")
     m.findTask = CreateObject("roSGNode", "EfTask")

@@ -627,7 +627,9 @@ fun ItemRowAdapter.retrieveItems(
 				api.itemsApi.getItems(
 					query.copy(
 						startIndex = startIndex,
-						limit = batchSize,
+						// Everflix: las filas de Inicio no van por trozos (batchSize 0); con limit=0 Jellyfin no devuelve
+						// nada, así que se usa el tope de la propia consulta (Favoritos y Pendientes, 100)
+						limit = batchSize.takeIf { it > 0 } ?: query.limit,
 					)
 				).content
 			}

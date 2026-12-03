@@ -224,7 +224,9 @@ def _plan_group(db: TMDb, g: dict, show: dict | None) -> dict:
 
 # Realitys y similares: los debates, galas y finales vienen numerados aparte («Debate 03», «Final 2»,
 # «Debate 10 parte 1»), mientras TheMovieDB los mezcla con los capítulos en el orden en que se emitieron.
-_SPECIAL = re.compile(r"\b(debate|gala|final|parte|part|pt)\b", re.I)
+# «final»/«parte» sólo cuentan con número o al principio del título: «Destino final» o «El viaje a
+# cualquier parte» son capítulos normales (Aída S09E09, S10E18).
+_SPECIAL = re.compile(r"\b(?:debate|gala)\b|\b(?:final|parte|part|pt)[ ._-]*\d{1,2}\b|(?:^|[ ._-])(?:gran[ ._-]+)?final$", re.I)
 _PART = re.compile(r"\b(?:parte|part|pt)[ ._-]*(\d{1,2})\b", re.I)
 _INTRO = re.compile(r"\b(rumbo|casting)\b", re.I)
 _DEBATE = re.compile(r"\bdebate\b", re.I)

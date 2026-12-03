@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Everflix: row title. A row that opens a section ("Añadir contenido") shows the section name and a thin line above its own title. -->
+<!-- Everflix: row title. A row that opens a section ("Añadir contenido") shows the section name, a quiet «Recargar» pill beside it, and a thin line above its own title. -->
 <component name="EfRowTitle" extends="Group">
   <children>
     <Label id="section" visible="false" color="0xF4F2EEFF" />
+    <Group id="reload" visible="false">
+      <Poster id="reloadBg" uri="pkg:/images/everflix/pill.9.png" blendColor="0xFFFFFF1F" height="44" />
+      <Label id="reloadText" translation="[22, 0]" height="44" vertAlign="center" color="0xF4F2EEB3" />
+    </Group>
     <Rectangle id="line" visible="false" width="1580" height="2" translation="[0, 62]" color="0xF4F2EE66" />
     <Label id="title" color="0xF4F2EEFF" />
   </children>

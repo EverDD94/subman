@@ -35,6 +35,11 @@ sub init()
     m.extraTask = CreateObject("roSGNode", "EfTask")
     m.extraTask.observeField("result", "onExtraLoaded")
     m.extraRows = []
+    ' «Recargar», junto a «Añadir contenido»: la fila donde está (-1 si no se ve) y si el mando está encima
+    m.sectionRow = -1
+    m.reloadFocus = false
+    m.reloading = false
+    m.lastFocus = invalid
     m.askTask = CreateObject("roSGNode", "EfTask")
     m.askTask.observeField("result", "onAsked")
     m.findTask = CreateObject("roSGNode", "EfTask")
@@ -144,6 +149,11 @@ sub onLoaded()
     m.libraryRows = r.rows
     render()
     if m.global.hasField("efSplash") and isValid(m.global.efSplash) then m.global.efSplash.done = true
+    ' «Añadir contenido» no cambia sola (al volver a Inicio o al pedir algo): sólo la primera vez o con «Recargar»
+    if m.extraRows.count() = 0 then loadExtra()
+end sub
+
+sub loadExtra()
     m.extraTask.job = "homeExtra"
     m.extraTask.control = "STOP"
     m.extraTask.control = "RUN"
@@ -151,9 +161,55 @@ end sub
 
 sub onExtraLoaded()
     r = m.extraTask.result
-    if not isValid(r) or not isValid(r.rows) then return
+    wasReloading = m.reloading
+    m.reloading = false
+    if not isValid(r) or not isValid(r.rows)
+        if wasReloading
+            showToast("No se pudo recargar")
+            render()
+        end if
+        return
+    end if
     m.extraRows = r.rows
+    if wasReloading
+        ' lo nuevo, desde el principio de la fila
+        m.reloadFocus = false
+        render()
+        if m.sectionRow >= 0 then m.rows.jumpToRowItem = [m.sectionRow, 0]
+        m.rows.setFocus(true)
+        showFocused()
+        return
+    end if
     render()
+end sub
+
+' «Recargar»: otras recomendaciones para descargar (y las demás filas de «Añadir contenido»)
+sub reloadExtra()
+    if m.reloading then return
+    m.reloading = true
+    paintReload()
+    loadExtra()
+end sub
+
+sub paintReload()
+    if m.sectionRow < 0 or not isValid(m.rows.content) then return
+    row = m.rows.content.getChild(m.sectionRow)
+    if not isValid(row) or not row.hasField("reloadFocus") then return
+    row.reloadFocus = m.reloadFocus
+    row.reloading = m.reloading
+end sub
+
+' the pill is not a card: the rows give up the focus and the home takes the keys, like the top menu
+sub enterReload()
+    m.reloadFocus = true
+    m.rows.setFocus(false)
+    m.top.setFocus(true)
+    paintReload()
+end sub
+
+sub leaveReload()
+    m.reloadFocus = false
+    paintReload()
 end sub
 
 sub render()
@@ -164,6 +220,7 @@ sub render()
     root = CreateObject("roSGNode", "ContentNode")
     heights = []
     sectionShown = false
+    m.sectionRow = -1
     k = m.kinds[m.kind]
     listTab = k = "fav" or k = "later"
     for each row in r.rows
@@ -181,11 +238,14 @@ sub render()
             ' the section header ("Añadir contenido" and a thin line) goes on the first row of its section that is shown
             section = row.LookupCI("section") ?? ""
             if section <> "" and not sectionShown
-                rowNode.addFields({ section: section })
+                rowNode.addFields({ section: section, reloadFocus: m.reloadFocus, reloading: m.reloading })
+                m.sectionRow = root.getChildCount() - 1
                 sectionShown = true
-                heights.push(446)
+                heights.push(486)
             else
-                heights.push(360)
+                ' card (225) + its two lines below (~80) + the row's own title above: 360 was short,
+                ' and the next row's title ran into the year line of the cards above
+                heights.push(400)
             end if
             for each item in keep
                 rowNode.appendChild(ef.itemNode(item))
@@ -212,10 +272,17 @@ sub render()
         if col >= row.getChildCount() then col = row.getChildCount() - 1
         if col < 0 then col = 0
         m.rows.jumpToRowItem = [focus[0], col]
+        m.lastFocus = [focus[0], col]
+    else
+        m.lastFocus = invalid
     end if
     ' only when the home is the screen in use: the late rows used to pull the focus away from
     ' another screen (a series, the player), and the remote then did nothing
-    if m.top.isInFocusChain() and not m.rail.isInFocusChain() and not m.inKindMenu then m.rows.setFocus(true)
+    if m.sectionRow < 0 then m.reloadFocus = false
+    if m.top.isInFocusChain() and not m.rail.isInFocusChain() and not m.inKindMenu and not m.reloadFocus then m.rows.setFocus(true)
+    if not isValid(m.lastFocus) then m.lastFocus = m.rows.rowItemFocused
+    ' the list settles its focus on its own just after a new content: that is not the remote moving
+    m.renderedAt = m.clock.TotalMilliseconds()
     showFocused()
 end sub
 
@@ -229,6 +296,20 @@ function focusedItem() as dynamic
 end function
 
 sub onItemFocused()
+    f = m.rows.rowItemFocused
+    before = m.lastFocus
+    m.lastFocus = f
+    ' arriba desde la primera fila de «Añadir contenido»: antes de subir a la fila de encima, se pasa por «Recargar»
+    settled = m.clock.TotalMilliseconds() - m.renderedAt > 400
+    if settled and not m.reloadFocus and m.sectionRow > 0 and isValid(before) and before.count() = 2 and isValid(f) and f.count() = 2
+        if before[0] = m.sectionRow and f[0] = m.sectionRow - 1
+            m.aboveCol = f[1]
+            m.lastFocus = before
+            m.rows.jumpToRowItem = [before[0], before[1]]
+            enterReload()
+            return
+        end if
+    end if
     m.heroTimer.control = "stop"
     m.heroTimer.control = "start"
 end sub
@@ -324,8 +405,7 @@ sub onAsked()
         else
             showToast("Pedido enviado: " + m.asking.title + ". Se descargará cuando se apruebe.")
         end if
-        m.extraTask.control = "STOP"
-        m.extraTask.control = "RUN"
+        markAsked(m.asking)
     else
         message = "No se pudo pedir"
         if isValid(r) and isValid(r.LookupCI("error")) then message = r.error
@@ -333,6 +413,43 @@ sub onAsked()
         showToast(message)
     end if
 end sub
+
+' lo recién pedido se marca en su sitio («En Descargas» / «Ya lo pediste»): la fila no se recarga ni se mueve
+sub markAsked(s as object)
+    note = ef.isAdmin() ? "En Descargas" : "Ya lo pediste"
+    for each row in m.extraRows
+        for each item in row.items
+            sug = item.LookupCI("efSuggestion")
+            if sameTitle(sug, s)
+                sug.asked = true
+                year = sug.LookupCI("year")
+                item.efNote = note
+                if isValid(year) then item.efNote = year.toStr() + " · " + note
+            end if
+        end for
+    end for
+    ' the cards on screen: swapped one by one, so the row keeps its place and the focus
+    if not isValid(m.rows.content) then return
+    for i = 0 to m.rows.content.getChildCount() - 1
+        row = m.rows.content.getChild(i)
+        for j = 0 to row.getChildCount() - 1
+            node = row.getChild(j)
+            json = node.json
+            if isValid(json) and sameTitle(json.LookupCI("efSuggestion"), s)
+                json.efSuggestion.asked = true
+                year = json.efSuggestion.LookupCI("year")
+                json.efNote = note
+                if isValid(year) then json.efNote = year.toStr() + " · " + note
+                row.replaceChild(ef.itemNode(json), j)
+            end if
+        end for
+    end for
+    showFocused()
+end sub
+
+function sameTitle(a as dynamic, s as object) as boolean
+    return isValid(a) and a.kind = s.kind and a.tmdb = s.tmdb
+end function
 
 sub showToast(text as string)
     m.toastText.text = text
@@ -414,11 +531,38 @@ function onKeyEvent(key as string, press as boolean) as boolean
         end if
         return true
     end if
+    if m.reloadFocus
+        if key = "OK"
+            reloadExtra()
+        else if key = "down" or key = "back"
+            leaveReload()
+            m.rows.setFocus(true)
+        else if key = "up"
+            leaveReload()
+            m.rows.setFocus(true)
+            if m.sectionRow > 0
+                m.lastFocus = [m.sectionRow - 1, m.aboveCol ?? 0]
+                m.rows.jumpToRowItem = m.lastFocus
+            else
+                enterKindMenu()
+            end if
+        else if key = "left"
+            leaveReload()
+            m.rail.callFunc("focusIn")
+        end if
+        return true
+    end if
     if m.rows.hasFocus() or m.rows.isInFocusChain()
         if key = "left"
             m.rail.callFunc("focusIn")
             return true
         else if key = "up"
+            ' «Añadir contenido» arriba del todo (sin nada de la biblioteca): «Recargar» antes que el menú
+            f = m.rows.rowItemFocused
+            if m.sectionRow = 0 and isValid(f) and f.count() = 2 and f[0] = 0
+                enterReload()
+                return true
+            end if
             enterKindMenu()
             return true
         else if key = "play"

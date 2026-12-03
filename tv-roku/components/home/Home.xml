@@ -20,7 +20,8 @@
       <Rectangle id="kindFocus" height="2" width="0" color="0xFFFFFFFF" visible="false" />
     </Group>
 
-    <EfHero id="hero" translation="[170, 100]" visible="false" />
+    <!-- maxHeight: the hero ends above the first row's title (rows at y=560), so a long title never runs into it -->
+    <EfHero id="hero" translation="[170, 100]" visible="false" maxHeight="430" />
 
     <RowList
       id="rows"
@@ -43,8 +44,8 @@
 
     <EfRail id="rail" active="home" />
     <Group id="toast" translation="[700, 990]" visible="false">
-      <Poster id="toastBg" uri="pkg:/images/everflix/pill.9.png" blendColor="0x3D63E0FF" height="60" />
-      <Label id="toastText" translation="[28, 0]" height="60" vertAlign="center" color="0xFFFFFFFF" />
+      <Poster id="toastBg" uri="pkg:/images/everflix/pill.9.png" blendColor="0x1C2029E6" height="60" />
+      <Label id="toastText" translation="[28, 0]" height="60" vertAlign="center" color="0xF4F2EEE6" />
     </Group>
     <Timer id="toastTimer" duration="4" repeat="false" />
     <OptionsSlider id="options" visible="false" />

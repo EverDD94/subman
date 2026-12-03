@@ -105,6 +105,26 @@ sub onItem()
     m.barFill.width = 340 * progress
 
     m.overview.text = item.LookupCI("Overview") ?? ""
+    fitHeight()
+end sub
+
+' With maxHeight set (home), a long title takes lines from the synopsis, so the block never runs into the rows below
+sub fitHeight()
+    m.overview.maxLines = m.top.overviewLines
+    limit = m.top.maxHeight
+    if limit <= 0 then return
+    column = m.top.findNode("column")
+    lines = m.top.overviewLines
+    while lines > 1
+        used = 0
+        for i = 0 to column.getChildCount() - 1
+            child = column.getChild(i)
+            if child.visible then used += child.boundingRect().height + 14
+        end for
+        if used - 14 <= limit then exit while
+        lines -= 1
+        m.overview.maxLines = lines
+    end while
 end sub
 
 ' Centres the whole block on the hero translation x (series page)

@@ -41,6 +41,10 @@ import org.jellyfin.androidtv.ui.GridButton
 import android.widget.Toast
 import org.jellyfin.androidtv.ui.browsing.CompositeClickedListener
 import org.jellyfin.androidtv.ui.everflix.DiscoverAsked
+import org.jellyfin.androidtv.ui.everflix.DiscoverReload
+import org.jellyfin.androidtv.ui.everflix.DiscoverRow
+import org.jellyfin.androidtv.ui.presentation.CustomRowHeaderPresenter
+import android.widget.TextView
 import org.jellyfin.androidtv.ui.everflix.DiscoverTitle
 import org.jellyfin.androidtv.ui.everflix.HomeFragmentDiscoverRow
 import org.jellyfin.androidtv.ui.everflix.Videotecario
@@ -95,6 +99,8 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	private var currentItem: BaseRowItem? = null
 	private var currentRow: ListRow? = null
 	private var justLoaded = true
+	/** Where «Añadir contenido» starts in the rows (-1: not shown). */
+	private var discoverStart = -1
 
 	// Special rows
 	private val notificationsRow by lazy { NotificationsHomeFragmentRow(lifecycleScope, notificationsRepository) }
@@ -169,16 +175,13 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			// Rows from outside the library come last and load after the rest, so they never slow the home screen down
 			if (HomeKind.listTab) return@launch
 			val admin = currentUser.policy?.isAdministrator == true
-			val videotecario = Videotecario(api.baseUrl, api.accessToken)
-			// The first time Videotecario may still be preparing these rows: try again once
-			val discoverRows = videotecario.home().ifEmpty { delay(5.seconds); videotecario.home() }
-				.map { it.copy(titles = it.titles.filter { t -> HomeKind.keeps(t.kind) }) }.filter { it.titles.isNotEmpty() }
-				// the section header ("Añadir contenido" and a thin line) goes only on the first row shown
-				.mapIndexed { i, r -> if (i == 0) r else r.copy(section = "") }
-			withContext(Dispatchers.Main) {
-				val cardPresenter = CardPresenter()
-				for (row in discoverRows) HomeFragmentDiscoverRow(row, admin).addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
+			// Kept from last time, so it doesn't change on its own; only «Recargar» brings new picks
+			val raw = DiscoverReload.cached?.takeIf { it.isNotEmpty() } ?: run {
+				val videotecario = Videotecario(api.baseUrl, api.accessToken)
+				// The first time Videotecario may still be preparing these rows: try again once
+				videotecario.home().ifEmpty { delay(5.seconds); videotecario.home() }.also { if (it.isNotEmpty()) DiscoverReload.cached = it }
 			}
+			withContext(Dispatchers.Main) { showDiscover(raw, admin) }
 		}
 
 		onItemViewClickedListener = CompositeClickedListener().apply {
@@ -213,6 +216,96 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 
 		// Subscribe to Audio messages
 		mediaManager.addAudioEventListener(this)
+	}
+
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		super.onViewCreated(view, savedInstanceState)
+		verticalGridView?.setOnKeyInterceptListener { event -> onReloadKey(event) }
+		lifecycleScope.launch {
+			lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+				DiscoverReload.armed.onEach { paintReload() }.launchIn(this)
+				DiscoverReload.loading.onEach { paintReload() }.launchIn(this)
+			}
+		}
+	}
+
+	/** The rows from outside the library, under «Añadir contenido»; replaces the ones shown before. */
+	private fun showDiscover(raw: List<DiscoverRow>, admin: Boolean) {
+		@Suppress("UNCHECKED_CAST")
+		val rowsAdapter = adapter as? MutableObjectAdapter<Row> ?: return
+		if (discoverStart in 0 until rowsAdapter.size()) rowsAdapter.removeAt(discoverStart, rowsAdapter.size() - discoverStart)
+		val rows = raw.map { it.copy(titles = it.titles.filter { t -> HomeKind.keeps(t.kind) }) }.filter { it.titles.isNotEmpty() }
+			// the section header ("Añadir contenido" and a thin line) goes only on the first row shown
+			.mapIndexed { i, r -> if (i == 0) r.copy(section = r.section.ifBlank { "Añadir contenido" }) else r.copy(section = "") }
+		if (rows.isEmpty()) {
+			discoverStart = -1
+			return
+		}
+		discoverStart = rowsAdapter.size()
+		val cardPresenter = CardPresenter()
+		for (row in rows) HomeFragmentDiscoverRow(row, admin).addToRowsAdapter(requireContext(), cardPresenter, rowsAdapter)
+	}
+
+	/**
+	 * «Recargar» sits in the header of the first «Añadir contenido» row. Up from that row lands on it first;
+	 * OK reloads, down goes back to the cards, up again goes on to the row above.
+	 */
+	private fun onReloadKey(event: KeyEvent): Boolean {
+		if (discoverStart < 0) return false
+		val armed = DiscoverReload.armed.value
+		val down = event.action == KeyEvent.ACTION_DOWN
+		when (event.keyCode) {
+			KeyEvent.KEYCODE_DPAD_UP -> {
+				if (!armed) {
+					if (selectedPosition != discoverStart) return false
+					if (down) DiscoverReload.armed.value = true
+					return true
+				}
+				if (down) DiscoverReload.armed.value = false
+				return false
+			}
+			KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BACK -> {
+				if (!armed) return false
+				if (!down) DiscoverReload.armed.value = false
+				return true
+			}
+			KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+				if (!armed) return false
+				if (!down) reloadDiscover()
+				return true
+			}
+			KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> return armed
+		}
+		return false
+	}
+
+	private fun paintReload() {
+		if (discoverStart < 0) return
+		val holder = getRowViewHolder(discoverStart) ?: return
+		holder.headerViewHolder?.view?.findViewWithTag<TextView>("reload")?.let(CustomRowHeaderPresenter::paintReload)
+	}
+
+	private fun reloadDiscover() {
+		if (DiscoverReload.loading.value) return
+		DiscoverReload.loading.value = true
+		lifecycleScope.launch {
+			val fresh = Videotecario(api.baseUrl, api.accessToken).home()
+			DiscoverReload.loading.value = false
+			if (fresh.isEmpty()) {
+				Toast.makeText(requireContext(), "No se pudo recargar", Toast.LENGTH_SHORT).show()
+				return@launch
+			}
+			DiscoverReload.cached = fresh
+			DiscoverReload.armed.value = false
+			showDiscover(fresh, userRepository.currentUser.value?.policy?.isAdministrator == true)
+			// lo nuevo, desde el principio de la fila
+			if (discoverStart >= 0) setSelectedPosition(discoverStart, false)
+		}
+	}
+
+	override fun onPause() {
+		super.onPause()
+		DiscoverReload.armed.value = false
 	}
 
 	override fun onKey(v: View?, keyCode: Int, event: KeyEvent?): Boolean {

@@ -8,11 +8,13 @@
     <Poster uri="pkg:/images/everflix/shade-left.png" width="1300" height="1080" />
     <Poster uri="pkg:/images/everflix/shade-bottom.png" width="1920" height="700" translation="[0, 380]" />
 
-    <!-- Menú de arriba: Explorar (todo), Series, Películas; texto con subrayado -->
+    <!-- Menú de arriba: Explorar (todo), Series, Películas, Favoritos, Pendientes; texto con subrayado -->
     <Group id="kindMenu" translation="[170, 36]">
       <Label id="kind0" color="0xF4F2EE99" />
       <Label id="kind1" color="0xF4F2EE99" />
       <Label id="kind2" color="0xF4F2EE99" />
+      <Label id="kind3" color="0xF4F2EE99" />
+      <Label id="kind4" color="0xF4F2EE99" />
       <Rectangle id="kindBase" height="1" color="0xFFFFFF33" />
       <Rectangle id="kindLine" height="2" width="0" color="0x3D63E0FF" />
       <Rectangle id="kindFocus" height="2" width="0" color="0xFFFFFFFF" visible="false" />

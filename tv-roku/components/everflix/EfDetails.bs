@@ -155,16 +155,33 @@ sub buildButtons()
     end if
     played = false
     favorite = false
+    later = false
     if isValid(item.UserData)
         played = item.UserData.Played = true
         favorite = item.UserData.IsFavorite = true
+        later = item.UserData.Likes = true
     end if
     list = [{ key: "play", icon: "play", text: label, primary: true }]
+    ' el selector de temporada, justo después de «Ver»
+    if m.seasons and isValid(m.data.seasons) and m.data.seasons.count() > 0
+        name = "Temporada"
+        for each s in m.data.seasons
+            if s.Id = m.seasonId then name = s.Name
+        end for
+        if m.data.seasons.count() > 1
+            list.push({ key: "season", icon: "chevron-down", text: seasonShort(name) })
+        else
+            list.push({ key: "", icon: "tv", text: seasonShort(name) })
+        end if
+    end if
     if canResume then list.push({ key: "restart", icon: "restart", text: "Inicio" })
     list.push({ key: "played", icon: "check", text: "Visto", selected: played })
-    list.push({ key: "favorite", icon: favorite ? "heart-full" : "heart-line", text: "Mi lista", selected: favorite })
+    list.push({ key: "favorite", icon: favorite ? "heart-full" : "heart-line", text: "Favorito", selected: favorite })
+    ' Pendientes: sólo para lo que aún no has visto (o si ya estaba guardado, para poder quitarlo)
+    if not played or later then list.push({ key: "later", icon: later ? "check" : "clock", text: "Para ver luego", selected: later })
     m.played = played
     m.favorite = favorite
+    m.later = later
     if isValid(m.rateRef)
         names = { "2": "Me encanta", "1": "Me gusta", "-1": "No me gusta" }
         rateText = "Calificar"
@@ -181,17 +198,6 @@ sub buildButtons()
     end if
     lang = langText()
     if lang <> "" then list.push({ key: "langs", icon: "globe", text: "Idioma" })
-    if m.seasons and isValid(m.data.seasons) and m.data.seasons.count() > 0
-        name = "Temporada"
-        for each s in m.data.seasons
-            if s.Id = m.seasonId then name = s.Name
-        end for
-        if m.data.seasons.count() > 1
-            list.push({ key: "season", icon: "chevron-down", text: seasonShort(name) })
-        else
-            list.push({ key: "", icon: "tv", text: seasonShort(name) })
-        end if
-    end if
     index = m.buttons.index
     m.buttons.items = list
     if index < list.count() then m.buttons.index = index
@@ -207,7 +213,8 @@ sub updateHint()
     if key = "restart" then m.hint.text = "Ver desde el principio"
     if key = "play" then m.hint.text = ""
     if key = "played" then m.hint.text = m.played ? "Visto · pulsa para desmarcar" : "Marcar como visto"
-    if key = "favorite" then m.hint.text = m.favorite ? "En mi lista · pulsa para quitar" : "Añadir a mi lista"
+    if key = "favorite" then m.hint.text = m.favorite ? "En Favoritos · pulsa para quitar" : "Añadir a Favoritos"
+    if key = "later" then m.hint.text = m.later ? "En Pendientes · pulsa para quitar" : "Guardar en Pendientes para verla más tarde"
     if key = "rate" then m.hint.text = "Califica para mejorar tus recomendaciones"
     if key = "follow" and isValid(m.rateRef)
         if m.following
@@ -459,12 +466,14 @@ sub onButton()
         buildButtons()
     else if key = "restart"
         play(playTarget(), true)
-    else if key = "played" or key = "favorite"
+    else if key = "played" or key = "favorite" or key = "later"
         current = false
         if isValid(item.UserData)
-            if key = "played" then current = item.UserData.Played = true else current = item.UserData.IsFavorite = true
+            if key = "played" then current = item.UserData.Played = true
+            if key = "favorite" then current = item.UserData.IsFavorite = true
+            if key = "later" then current = item.UserData.Likes = true
         end if
-        m.userDataTask.job = key = "played" ? "played" : "favorite"
+        m.userDataTask.job = key
         m.userDataTask.args = { id: item.Id, value: not current }
         m.userDataTask.control = "RUN"
     end if
@@ -476,7 +485,10 @@ sub onUserData()
     item = m.data.item
     userData = {}
     if isValid(item.UserData) then userData.Append(item.UserData)
-    if m.userDataTask.job = "played" then userData.Played = r.value else userData.IsFavorite = r.value
+    job = m.userDataTask.job
+    if job = "played" then userData.Played = r.value
+    if job = "favorite" then userData.IsFavorite = r.value
+    if job = "later" then userData.Likes = r.value
     item.UserData = userData
     data = m.data
     data.item = item

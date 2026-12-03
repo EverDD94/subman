@@ -33,6 +33,8 @@ sub doJob()
         r = search(a.query)
     else if job = "favorite"
         r = setUserData(`Users/${efUid()}/FavoriteItems/${a.id}`, a.value)
+    else if job = "later"
+        r = setLater(a.id, a.value)
     else if job = "played"
         r = setUserData(`Users/${efUid()}/PlayedItems/${a.id}`, a.value)
     else if job = "findOwned"
@@ -90,15 +92,23 @@ function loadHome() as object
     latest.Append(forYou)
     mine = { SortBy: "DateCreated", IsFavorite: true }
     mine.Append(forYou)
-    ' Mi lista: también los capítulos marcados con ♥ y hasta 100, para que no se quede nada fuera
+    ' Favoritos: lo marcado con ♥ (también capítulos) y hasta 100, para que no se quede nada fuera
     mine.IncludeItemTypes = "Series,Movie,Episode"
     mine.Limit = 100
+    ' los últimos capítulos que tocaste (vistos o a medias), para saber por dónde vas en cada serie de Favoritos
+    recentEp = { Recursive: true, IncludeItemTypes: "Episode", SortBy: "DatePlayed", SortOrder: "Descending", Limit: 300, EnableImages: false, EnableTotalRecordCount: false }
+    ' Pendientes: lo marcado «Para ver luego» que aún no has visto
+    later = { SortBy: "DateCreated", Filters: "Likes", IsPlayed: false }
+    later.Append(forYou)
+    later.Limit = 100
     got = getJellyfinAll([
         [`Users/${efUid()}/Items/Resume`, resume],
         ["Shows/NextUp", nextUp],
         [`Users/${efUid()}/Items`, latest],
         [`Users/${efUid()}/Items`, mine],
-        [`Users/${efUid()}/Items`, playedParams()]
+        [`Users/${efUid()}/Items`, playedParams()],
+        [`Users/${efUid()}/Items`, recentEp],
+        [`Users/${efUid()}/Items`, later]
     ])
 
     ' Picks from your library by what you watch most; with no history, a slice that moves on each day
@@ -121,8 +131,74 @@ function loadHome() as object
     addRow(rows, "Continuar viendo", withNextUp(latestPerSeries(listOf(got[0]), listOf(got[4])), listOf(got[1]), listOf(got[4])))
     addRow(rows, "Recomendado para ti", ef.getJellyfin(`Users/${efUid()}/Items`, p))
     addRow(rows, "Lo último en tu biblioteca", got[2])
-    addRow(rows, "Mi lista", got[3])
+    touched = []
+    touched.Append(listOf(got[0]))
+    touched.Append(listOf(got[5]))
+    addRow(rows, "Favoritos", favoritesPerSeries(listOf(got[3]), touched), "fav")
+    addRow(rows, "Pendientes", got[6], "later")
     return { rows: rows }
+end function
+
+' Favoritos: una sola tarjeta por serie, con el último capítulo que viste de ella (si no has visto ninguno, la serie
+' o el capítulo marcado); lo que tocaste hace menos, primero
+function favoritesPerSeries(favs as object, touched as object) as object
+    last = {}
+    for each e in touched
+        sid = e.LookupCI("SeriesId")
+        ud = e.LookupCI("UserData")
+        if isValid(sid) and sid <> "" and isValid(ud) and isValid(ud.LastPlayedDate)
+            if not last.DoesExist(sid) or ud.LastPlayedDate > last[sid].d then last[sid] = { d: ud.LastPlayedDate, id: e.Id }
+        end if
+    end for
+    seen = {}
+    out = []
+    for each it in favs
+        t = it.LookupCI("Type") ?? ""
+        d = ""
+        sid = invalid
+        if t = "Series" then sid = it.Id
+        if t = "Episode" then sid = it.LookupCI("SeriesId")
+        if isValid(sid) and sid <> ""
+            if not seen.DoesExist(sid)
+                seen[sid] = true
+                x = { it: it, d: "", want: "" }
+                if last.DoesExist(sid)
+                    x.d = last[sid].d
+                    x.want = last[sid].id
+                end if
+                out.push(x)
+            end if
+        else
+            ud = it.LookupCI("UserData")
+            if isValid(ud) and isValid(ud.LastPlayedDate) then d = ud.LastPlayedDate
+            out.push({ it: it, d: d, want: "" })
+        end if
+    end for
+    ids = []
+    for each x in out
+        if x.want <> "" then ids.push(x.want)
+    end for
+    if ids.count() > 0
+        got = listOf(ef.getJellyfin(`Users/${efUid()}/Items`, { Ids: ids.join(","), Fields: ef.fields(), ImageTypeLimit: 1, EnableTotalRecordCount: false }))
+        byId = {}
+        for each e in got
+            byId[e.Id] = e
+        end for
+        for each x in out
+            if x.want <> "" and byId.DoesExist(x.want) then x.it = byId[x.want]
+        end for
+    end if
+    ' más reciente primero; a igual fecha (o sin ver), en el orden en que llegaron
+    n = out.count()
+    for i = 0 to n - 1
+        out[i].k = out[i].d + "|" + Right("00000" + (99999 - i).ToStr(), 5)
+    end for
+    out.SortBy("k", "r")
+    items = []
+    for each x in out
+        items.push(x.it)
+    end for
+    return items
 end function
 
 ' Keeps only the most recent half-watched episode of each series (Ajustes → Continuar viendo), on by default
@@ -328,10 +404,11 @@ function dayOfYearOf(date as object) as integer
     return Int((date.AsSeconds() - start.AsSeconds()) / 86400) + 1
 end function
 
-sub addRow(rows as object, title as string, data as dynamic)
+' homeTab: "" para las filas de Explorar / TV Shows / Películas; "fav" o "later" para las de Favoritos y Pendientes
+sub addRow(rows as object, title as string, data as dynamic, homeTab = "" as string)
     items = decorateAll(listOf(data))
     if items.count() = 0 then return
-    rows.push({ title: title, items: items })
+    rows.push({ title: title, items: items, homeTab: homeTab })
 end sub
 
 function loadDetails(id as string) as object
@@ -534,6 +611,21 @@ function fzScore(q as string, title as string) as float
         if d <= fzAllowed(Len(qc)) then return 1 - d * 0.1
     end if
     return 0
+end function
+
+' Pendientes («Para ver luego») se guarda como «me gusta» de Jellyfin, que Everflix no usa para nada más
+function setLater(id as string, value as boolean) as object
+    params = { userId: efUid() }
+    if value then params.likes = true
+    req = APIRequest(`UserItems/${id}/Rating`, params)
+    if not isValid(req) then return { ok: false }
+    if value
+        ok = postVoid(req)
+    else
+        req.SetRequest("DELETE")
+        ok = getVoid(req)
+    end if
+    return { ok: ok, value: value }
 end function
 
 function setUserData(path as string, value as boolean) as object

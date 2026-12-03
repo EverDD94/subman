@@ -27,12 +27,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.everflix.DiscoverAsked
+import org.jellyfin.androidtv.ui.everflix.DiscoverTitle
+import org.jellyfin.androidtv.ui.everflix.rememberIsAdmin
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 
 /** Item focused in the home rows, shown big in [HomeHero]. */
 object HomeSelection {
 	val item = MutableStateFlow<BaseItemDto?>(null)
+	/** A title from outside the library (rows under «Añadir contenido»), shown big like the Roku does. */
+	val discover = MutableStateFlow<DiscoverTitle?>(null)
 }
 
 private val Accent = Color(0xFF3D63E0)
@@ -45,18 +50,72 @@ private val Ink = Color(0xFFF4F2EE)
 @Composable
 fun HomeHero(modifier: Modifier = Modifier, topPadding: androidx.compose.ui.unit.Dp = 36.dp) {
 	val item by HomeSelection.item.collectAsState()
+	val discover by HomeSelection.discover.collectAsState()
+	val admin = rememberIsAdmin()
 
 	AnimatedContent(
-		targetState = item,
+		targetState = item ?: discover,
 		transitionSpec = { fadeIn() togetherWith fadeOut() },
-		contentKey = { it?.id },
+		contentKey = { when (it) { is BaseItemDto -> it.id; is DiscoverTitle -> "tmdb-${it.kind}${it.tmdb}"; else -> null } },
 		label = "homeHero",
 		modifier = modifier
 			.fillMaxWidth()
 			.height(260.dp)
 			.padding(start = 24.dp, top = topPadding, end = 24.dp),
 	) { current ->
-		if (current != null) HeroDetails(current)
+		when (current) {
+			is BaseItemDto -> HeroDetails(current)
+			is DiscoverTitle -> DiscoverHeroDetails(current, admin)
+		}
+	}
+}
+
+/** The hero for a title that is not in the library: type, year and genres, title, whether you can ask for it, synopsis. */
+@Composable
+private fun DiscoverHeroDetails(title: DiscoverTitle, admin: Boolean) {
+	val meta = listOfNotNull(
+		title.year?.toString(),
+		title.genres.take(2).joinToString(" · ").takeIf { it.isNotBlank() },
+	).joinToString(" · ")
+	val askedKeys by DiscoverAsked.keys.collectAsState()
+	val note = when {
+		title.have -> "✓ En tu biblioteca"
+		title.asked || DiscoverAsked.key(title) in askedKeys -> if (admin) "✓ En Descargas" else "✓ Ya lo pediste"
+		else -> "No está en tu biblioteca · " + if (admin) "pulsa para descargarlo" else "pulsa para pedirlo"
+	}
+	Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(0.55f)) {
+		Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+			Text(
+				text = if (title.kind == "tv") "SERIE" else "PELÍCULA",
+				color = Color.White,
+				fontSize = 11.sp,
+				fontWeight = FontWeight.W800,
+				letterSpacing = 1.5.sp,
+				modifier = Modifier
+					.clip(RoundedCornerShape(3.dp))
+					.background(Accent)
+					.padding(horizontal = 6.dp, vertical = 2.dp),
+			)
+			if (meta.isNotEmpty()) Text(text = meta.uppercase(), color = Ink.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.W600, letterSpacing = 1.5.sp)
+		}
+		Text(
+			text = title.title.uppercase(),
+			color = Ink,
+			fontSize = 44.sp,
+			lineHeight = 44.sp,
+			fontWeight = FontWeight.W800,
+			maxLines = 2,
+			overflow = TextOverflow.Ellipsis,
+		)
+		Text(text = note, color = Color(0xFF9DB4FF), fontSize = 14.sp, fontWeight = FontWeight.W600, maxLines = 1)
+		if (title.overview.isNotBlank()) Text(
+			text = title.overview,
+			color = Ink.copy(alpha = 0.8f),
+			fontSize = 14.sp,
+			lineHeight = 20.sp,
+			maxLines = 3,
+			overflow = TextOverflow.Ellipsis,
+		)
 	}
 }
 

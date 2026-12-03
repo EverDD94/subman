@@ -30,6 +30,9 @@ data class DiscoverTitle(
 	val asked: Boolean,
 	/** Not what was typed but close to it: "Did you mean…?" */
 	val close: Boolean = false,
+	/** Wide image for the home backdrop (empty when TheMovieDB has none). */
+	val backdrop: String = "",
+	val genres: List<String> = emptyList(),
 )
 
 /** A YouTube video as Videotecario returns it (found with yt-dlp, no ads). */
@@ -80,13 +83,64 @@ data class MyRequest(
  * approves it in Videotecario or Telegram. It signs in with the user's own Jellyfin token, so
  * nobody needs another password and each person's requests carry their name.
  */
-class Videotecario(jellyfinUrl: String?, private val token: String?) {
+class Videotecario(private val jellyfinUrl: String?, private val token: String?) {
 	// At home Jellyfin is plain http and Videotecario listens on 8787; from the internet both go
 	// through the NAS reverse proxy over https, where Videotecario is on 8921.
-	private val base: String? = jellyfinUrl?.let {
+	private val derived: String? = jellyfinUrl?.let {
 		val uri = runCatching { URI(it) }.getOrNull() ?: return@let null
 		val host = uri.host ?: return@let null
 		if (uri.scheme == "https") "https://$host:$PROXY_PORT" else "http://$host:$PORT"
+	}
+
+	/**
+	 * Where Videotecario answers, found like the Roku does: the address that answered last time, else the one
+	 * derived from the Jellyfin address, Jellyfin's own LAN address and the NAS, keeping the first that answers.
+	 * Without this, a TV that reaches Jellyfin by a name or address where Videotecario does not listen
+	 * showed none of the rows from outside the library. Only read off the main thread.
+	 */
+	private val base: String? get() = resolveBase()
+
+	private fun resolveBase(): String? {
+		known?.let { return it }
+		// nothing answered a moment ago: do not wait on every call
+		if (System.currentTimeMillis() - failedAt < 60_000) return derived
+		val candidates = linkedSetOf<String>()
+		derived?.let(candidates::add)
+		runCatching { localAddress() }.getOrNull()?.let(candidates::add)
+		candidates.add(NAS)
+		for (b in candidates) if (answers(b)) {
+			known = b
+			return b
+		}
+		failedAt = System.currentTimeMillis()
+		return derived
+	}
+
+	/** Any HTTP answer counts: Videotecario is there (the Roku does the same). */
+	private fun answers(base: String): Boolean = runCatching {
+		val conn = URL("$base/api/pedir/mine").openConnection() as HttpURLConnection
+		conn.connectTimeout = 2500
+		conn.readTimeout = 5000
+		token?.let { conn.setRequestProperty("X-Emby-Token", it) }
+		try { conn.responseCode > 0 } finally { conn.disconnect() }
+	}.getOrDefault(false)
+
+	/** Jellyfin's own LAN address (System/Info), with Videotecario's port. */
+	private fun localAddress(): String? {
+		val server = jellyfinUrl?.trimEnd('/') ?: return null
+		val conn = URL("$server/System/Info").openConnection() as HttpURLConnection
+		conn.connectTimeout = 2500
+		conn.readTimeout = 4000
+		token?.let { conn.setRequestProperty("X-Emby-Token", it) }
+		val body = try {
+			if (conn.responseCode != 200) return null
+			conn.inputStream.bufferedReader().use { it.readText() }
+		} finally {
+			conn.disconnect()
+		}
+		val local = Json.parseToJsonElement(body).jsonObject["LocalAddress"]?.jsonPrimitive?.contentOrNull ?: return null
+		val host = runCatching { URI(local).host }.getOrNull() ?: return null
+		return "http://$host:$PORT"
 	}
 
 	suspend fun search(query: String): List<DiscoverTitle> = withContext(Dispatchers.IO) {
@@ -133,6 +187,8 @@ class Videotecario(jellyfinUrl: String?, private val token: String?) {
 				have = o["have"]?.jsonPrimitive?.booleanOrNull ?: false,
 				asked = o["asked"]?.let { it !is kotlinx.serialization.json.JsonNull } ?: false,
 				close = o["close"]?.jsonPrimitive?.booleanOrNull ?: false,
+				backdrop = o["backdrop"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+				genres = runCatching { o["genres"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } }.getOrNull().orEmpty(),
 			)
 		}
 
@@ -392,6 +448,10 @@ class Videotecario(jellyfinUrl: String?, private val token: String?) {
 		}
 		return try {
 			if (conn.responseCode != 200) null else conn.inputStream.bufferedReader().use { it.readText() }
+		} catch (e: java.net.ConnectException) {
+			// the address that answered before is gone (other network): look again next time
+			known = null
+			throw e
 		} finally {
 			conn.disconnect()
 		}
@@ -400,5 +460,9 @@ class Videotecario(jellyfinUrl: String?, private val token: String?) {
 	companion object {
 		const val PORT = 8787
 		const val PROXY_PORT = 8921
+		private const val NAS = "http://192.168.1.121:$PORT"
+
+		@Volatile private var known: String? = null
+		@Volatile private var failedAt = 0L
 	}
 }

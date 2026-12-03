@@ -78,6 +78,16 @@ class BackgroundService(
 	}
 
 	/**
+	 * Use one image from outside Jellyfin (a TheMovieDB backdrop) as background.
+	 */
+	fun setBackgroundUrl(url: String?) {
+		val backdropBehavior = userPreferences[UserPreferences.backdropBehavior]
+		if (url.isNullOrBlank() || backdropBehavior == BackdropBehavior.DISABLED) return clearBackgrounds()
+		_blurBackground.value = backdropBehavior == BackdropBehavior.BACKDROP_WITH_BLUR
+		loadBackgrounds(setOf(url))
+	}
+
+	/**
 	 * Use splashscreen from [server] as background.
 	 */
 	fun setBackground(server: Server) {

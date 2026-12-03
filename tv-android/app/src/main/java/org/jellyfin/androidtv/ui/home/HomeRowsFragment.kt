@@ -341,14 +341,22 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			rowViewHolder: RowPresenter.ViewHolder?,
 			row: Row?,
 		) {
-			if (item !is BaseRowItem) {
+			if (item is DiscoverTitle) {
+				// from outside the library: shown big over its own backdrop, as on the Roku
 				currentItem = null
 				HomeSelection.item.value = null
+				HomeSelection.discover.value = item
+				backgroundService.setBackgroundUrl(item.backdrop.ifEmpty { item.poster })
+			} else if (item !is BaseRowItem) {
+				currentItem = null
+				HomeSelection.item.value = null
+				HomeSelection.discover.value = null
 				//fill in default background
 				backgroundService.clearBackgrounds()
 			} else {
 				currentItem = item
 				currentRow = row as ListRow
+				HomeSelection.discover.value = null
 
 				val itemRowAdapter = row.adapter as? ItemRowAdapter
 				itemRowAdapter?.loadMoreItemsIfNeeded(itemRowAdapter.indexOf(item))

@@ -241,9 +241,11 @@ sub render()
                 rowNode.addFields({ section: section, reloadFocus: m.reloadFocus, reloading: m.reloading })
                 m.sectionRow = root.getChildCount() - 1
                 sectionShown = true
-                heights.push(446)
+                heights.push(486)
             else
-                heights.push(360)
+                ' card (225) + its two lines below (~80) + the row's own title above: 360 was short,
+                ' and the next row's title ran into the year line of the cards above
+                heights.push(400)
             end if
             for each item in keep
                 rowNode.appendChild(ef.itemNode(item))

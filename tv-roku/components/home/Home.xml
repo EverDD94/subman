@@ -20,7 +20,8 @@
       <Rectangle id="kindFocus" height="2" width="0" color="0xFFFFFFFF" visible="false" />
     </Group>
 
-    <EfHero id="hero" translation="[170, 100]" visible="false" />
+    <!-- maxHeight: the hero ends above the first row's title (rows at y=560), so a long title never runs into it -->
+    <EfHero id="hero" translation="[170, 100]" visible="false" maxHeight="430" />
 
     <RowList
       id="rows"

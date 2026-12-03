@@ -1917,7 +1917,12 @@ class App:
                 if seasons:
                     return {"ok": True, "seasons": sorted(seasons), "have": sorted(dl.seasons_in(row["tmdb"]))}
             return {"ok": False, "error": "Phono aún no tiene esta serie (ni la encuentro en tus canales)"}
-        seasons = phono.seasons(api.buttons(card["content_id"]))
+        seasons = set(phono.seasons(api.buttons(card["content_id"])))
+        if channels.Channels(dl.db).for_kind("tv"):  # lo que Phono no tenga se busca en tus canales
+            try:
+                seasons |= {n for n in (db.tv(row["tmdb"]).get("seasons") or {}) if n > 0}
+            except Exception as e:
+                log.info("temporadas: TheMovieDB: %s", e)
         return {"ok": True, "seasons": sorted(seasons), "have": sorted(dl.seasons_in(row["tmdb"]))}
 
     def downloads_cancel(self, row_id: int) -> dict:

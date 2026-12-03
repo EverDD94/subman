@@ -47,3 +47,11 @@ def test_episode_from_message_text(tmp_path):
     assert to.name == "Los hombres de Paco - S01E01 - La suerte.avi"
     eps = App._ch_eps([{"id": 7, "name": "video_123.avi", "text": "Los hombres de Paco 1x01"}])
     assert eps == {"7": [1, 1]}
+
+
+def test_without_article():
+    assert channels.no_article("Los hombres de Paco") == "hombres de Paco"
+    assert channels.no_article("Friends") == ""
+    n = "7x01 Hombres de Paco @cinepalomitas.avi"
+    assert episode_numbers(Path(n))[:2] == (7, 1)
+    assert channels.score({"name": n, "text": ""}, ["Los hombres de Paco"], 2005, "tv", 7) > 0

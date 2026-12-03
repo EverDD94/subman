@@ -3120,7 +3120,7 @@ async function loadFormats() {
     renderFormats();
   }
   renderConvert();
-  if (fmt.running || fmt.conv.current) setTimeout(() => tab === "formatos" && loadFormats(), 3000);
+  if (fmt.running || fmt.conv.current || (fmt.settings.rush || []).length) setTimeout(() => tab === "formatos" && loadFormats(), 3000);
 }
 const CV_WHAT = {caja: "caja a MP4", sonido: "sonido arreglado", video: "imagen convertida"};
 for (let h = 0; h < 24; h++) { $("#cvFrom").add(new Option(h + ":00", h)); $("#cvTo").add(new Option(h + ":00", h)); }
@@ -3165,13 +3165,15 @@ function renderFormats() {
   $("#fmtFilters").innerHTML = [["", "Todos", fmt.analyzed], ...Object.keys(FMT).filter(g => counts[g].count).map(g => [g, FMT[g][0], counts[g].count])]
     .map(([g, t, c]) => `<button class="${fmtF === g ? "on" : ""}" onclick="fmtFilter('${g}')">${esc(t)} (${c})</button>`).join("");
   const q = $("#fmtQ").value.toLowerCase();
-  const rows = fmt.items.filter(i => (!fmtF || i.grp === fmtF) && (!q || (i.label + " " + i.name).toLowerCase().includes(q)));
+  const cur = fmt.conv.path, rows = fmt.items.filter(i => (!fmtF || i.grp === fmtF) && (!q || (i.label + " " + i.name).toLowerCase().includes(q)))
+    .sort((a, b) => (b.path === cur) - (a.path === cur));  // el que se está convirtiendo, arriba
   $("#fmtList").innerHTML = rows.slice(0, fmtShown).map(i => `<tr><td><span class="dot" style="background:${FMT[i.grp][2]}"></span>${esc(i.label)}<div class="path">${esc(i.name)}</div></td>
     <td>${esc(i.video || "?")}${i.height ? ` · ${i.height}p` : ""}<div class="muted" style="font-size:12px">caja ${esc(i.container || "?")}</div></td>
     <td style="font-size:13px">${(i.audio || []).map(esc).join("<br>") || "—"}</td>
     <td style="font-size:13px">${i.grp === "ok" ? '<span class="pill ok">nada</span>' : (i.why || []).map(esc).join("<br>")}
       ${(i.notes || []).length ? `<div class="muted" style="font-size:12px">${i.notes.map(esc).join("<br>")}</div>` : ""}
       ${i.seconds >= 60 ? `<div class="muted" style="font-size:12px">≈ ${dur(i.seconds)}</div>` : ""}
+      ${i.path === cur ? `<div style="font-size:12px;margin-top:4px"><b>Convirtiendo… ${pct(fmt.conv.progress)}</b>${fmt.conv.progress > 0.02 ? ` · faltan unos ${dur((Date.now() / 1000 - fmt.conv.started) * (1 - fmt.conv.progress) / fmt.conv.progress)}` : ""}<div class="bar"><i style="width:${(fmt.conv.progress || 0) * 100}%"></i></div></div>` : ""}
       ${i.failed ? `<div style="font-size:12px;color:var(--bad)">No se convirtió: ${esc(i.failed)}</div>` : ""}
       ${["caja", "sonido", "video"].includes(i.grp) && !i.failed ? (fmtRush(i.path)
         ? `<div style="font-size:12px"><span class="pill ok">en cola ya</span> <a href="#" data-rush-off="${esc(i.path)}">quitar</a></div>`

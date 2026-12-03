@@ -183,12 +183,18 @@ private fun DetailsScreen(id: UUID) {
 		val kind = when (rateSrc?.type) { BaseItemKind.MOVIE -> "movie"; BaseItemKind.SERIES -> "tv"; else -> null }
 		val tmdb = rateSrc?.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }?.value?.toIntOrNull()
 		if (kind != null && tmdb != null) {
+			var asked = false
 			runCatching { videotecario.rating(kind, tmdb) }
-				.onSuccess { rating = it; canRate = true }
+				.onSuccess { rating = it.value; asked = it.asked; canRate = true }
 				.onFailure { canRate = false }
 			if (canRate) following = videotecario.following(kind, tmdb)
+			// Al volver del reproductor: sólo si se acaba de terminar la película o una temporada,
+			// y una sola vez por título (si ya se calificó o se quitó, no vuelve a salir)
 			val key = "$kind$tmdb"
-			if (!firstLoad && canRate && (rating == null || rating == 0) && askedRating.add(key)) panel = "rate"
+			if (!firstLoad && canRate && !asked && key !in askedRating && rateSrc != null && withContext(Dispatchers.IO) { justFinished(api, rateSrc) }) {
+				askedRating.add(key)
+				panel = "rate"
+			}
 		}
 		if (firstLoad) runCatching { playButton.requestFocus() }.onFailure { runCatching { firstPoster.requestFocus() } }
 	}
@@ -411,6 +417,37 @@ private fun DetailsScreen(id: UUID) {
 		}
 	}
 }
+
+/** ¿Se acaba de terminar la película o una temporada entera? (lo visto en las últimas 3 horas) */
+private suspend fun justFinished(api: org.jellyfin.sdk.api.client.ApiClient, src: BaseItemDto): Boolean = runCatching {
+	fun recent(item: BaseItemDto): Boolean {
+		val data = item.userData ?: return false
+		val last = data.lastPlayedDate ?: return false
+		if (!data.played) return false
+		// la fecha puede venir en hora local o en UTC según el servidor: vale cualquiera de las dos
+		return listOf(java.time.LocalDateTime.now(), java.time.LocalDateTime.now(java.time.ZoneOffset.UTC))
+			.any { kotlin.math.abs(java.time.Duration.between(last, it).toMinutes()) < 180 }
+	}
+	when (src.type) {
+		BaseItemKind.MOVIE -> recent(api.userLibraryApi.getItem(itemId = src.id).content)
+		BaseItemKind.SERIES -> {
+			val last = api.itemsApi.getItems(
+				parentId = src.id,
+				recursive = true,
+				includeItemTypes = setOf(BaseItemKind.EPISODE),
+				isPlayed = true,
+				sortBy = setOf(org.jellyfin.sdk.model.api.ItemSortBy.DATE_PLAYED),
+				sortOrder = setOf(org.jellyfin.sdk.model.api.SortOrder.DESCENDING),
+				limit = 1,
+			).content.items.firstOrNull()
+			val seasonId = last?.seasonId
+			if (last == null || seasonId == null || !recent(last)) false
+			else api.tvShowsApi.getEpisodes(seriesId = src.id, seasonId = seasonId).content.items
+				.let { eps -> eps.isNotEmpty() && eps.all { it.userData?.played == true } }
+		}
+		else -> false
+	}
+}.onFailure { Timber.w(it, "Failed to check if finished") }.getOrDefault(false)
 
 private val RATINGS = mapOf(2 to "Me encanta", 1 to "Me gusta", -1 to "No me gusta")
 

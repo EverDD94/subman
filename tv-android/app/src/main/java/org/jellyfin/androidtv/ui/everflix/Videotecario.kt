@@ -282,13 +282,17 @@ class Videotecario(private val jellyfinUrl: String?, private val token: String?)
 	}
 
 	/** What the admin rated this title (2 me encanta, 1 me gusta, -1 no me gusta, null none). Throws when it cannot rate (not admin, no server). */
-	suspend fun rating(kind: String, tmdb: Int): Int? = withContext(Dispatchers.IO) {
+	suspend fun rating(kind: String, tmdb: Int): Rating = withContext(Dispatchers.IO) {
 		val base = base ?: error("no Videotecario")
 		val body = request(URL("$base/api/pedir/rating?kind=$kind&tmdb=$tmdb"), null) ?: error("no answer")
 		val root = Json.parseToJsonElement(body).jsonObject
 		if (root["ok"]?.jsonPrimitive?.booleanOrNull != true) error("not allowed")
-		root["rating"]?.jsonPrimitive?.content?.toIntOrNull()
+		val value = root["rating"]?.jsonPrimitive?.content?.toIntOrNull()
+		// asked: ya se respondió «¿Qué te pareció?» alguna vez (aunque fuera quitar): no vuelve a salir sola
+		Rating(value, root["asked"]?.jsonPrimitive?.booleanOrNull ?: (value != null && value != 0))
 	}
+
+	data class Rating(val value: Int?, val asked: Boolean)
 
 	/** Saves the rating (null removes it). Returns true when it worked. */
 	suspend fun rate(kind: String, tmdb: Int, rating: Int?, title: String?, year: Int?): Boolean = withContext(Dispatchers.IO) {

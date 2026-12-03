@@ -79,6 +79,11 @@ CREATE TABLE IF NOT EXISTS credits (  -- reparto principal y dirección de lo ca
     data TEXT NOT NULL,
     PRIMARY KEY (kind, tmdb)
 );
+CREATE TABLE IF NOT EXISTS rate_asked (  -- títulos ya calificados desde la tele: «¿Qué te pareció?» no vuelve
+    kind TEXT NOT NULL,
+    tmdb INTEGER NOT NULL,
+    PRIMARY KEY (kind, tmdb)
+);
 CREATE TABLE IF NOT EXISTS taste (  -- respuestas de «Mis gustos» (una sola fila)
     id INTEGER PRIMARY KEY CHECK (id = 1),
     data TEXT NOT NULL
@@ -144,6 +149,14 @@ class Discover:
             out[(r["kind"], r["tmdb"])] = {"rating": r["rating"], "have": r["have"],
                                            "info": json.loads(r["info"] or "{}")}
         return out
+
+    def rate_asked(self, kind: str, tmdb: int) -> bool:
+        """¿Ya respondió alguna vez «¿Qué te pareció?» (aunque quitara la calificación)?"""
+        return self.db.execute("SELECT 1 FROM rate_asked WHERE kind=? AND tmdb=?", (kind, int(tmdb))).fetchone() is not None
+
+    def set_rate_asked(self, kind: str, tmdb: int) -> None:
+        self.db.execute("INSERT OR IGNORE INTO rate_asked (kind, tmdb) VALUES (?,?)", (kind, int(tmdb)))
+        self.db.commit()
 
     def mark(self, item: dict, rating=..., have=...) -> None:
         """Guarda la calificación y/o «la tengo» (``None`` la quita; ``...`` la deja como está)."""

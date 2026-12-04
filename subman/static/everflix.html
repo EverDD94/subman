@@ -673,7 +673,8 @@ async function homeRows() {
   const rec = await jf(`/Users/${U()}/Items`, p).catch(() => null);
   const L = x => (x && x.Items) || [];
   const favs = await favoritesPerSeries(L(mine), [...L(resume), ...L(recentEp)]);
-  return [["Continuar viendo", withNextUp(latestPerSeries(L(resume), (played || {}).Items || []), L(next), (played || {}).Items || [])], ["Recomendado para ti", L(rec)],
+  const cont = await continueRow(L(resume), L(recentEp), L(next));
+  return [["Continuar viendo", cont], ["Recomendado para ti", L(rec)],
           ["Lo último en tu biblioteca", L(latest)], [TAB_NAMES.fav, favs, "fav"], [TAB_NAMES.later, L(later), "later"]].filter(r => r[1].length);
 }
 // Favoritos: una sola tarjeta por serie, con el último capítulo que viste de ella (si no has visto ninguno, la serie
@@ -699,25 +700,51 @@ async function favoritesPerSeries(favs, touched) {
   }
   return out.map((x, i) => [x, i]).sort((a, b) => a[0].d < b[0].d ? 1 : a[0].d > b[0].d ? -1 : a[1] - b[1]).map(x => x[0].it);
 }
-// Continuar viendo: de cada serie solo el capítulo a medias más reciente (Perfil → ajuste; activado por defecto)
+// Continuar viendo: de cada serie, el capítulo que viste más recientemente (aunque ya esté vista o la estés
+// reviendo): si lo dejaste a medias sale ese; si lo acabaste, el siguiente; si era el último de la serie, ese mismo.
+// Con «solo el último capítulo» en No (Perfil), salen también los otros capítulos a medias.
 function resumeLatest() { try { return localStorage.getItem("efResumeLatest") !== "0"; } catch (e) { return true; } }
-function latestPerSeries(items, played) {
-  // lo ya acabado no vuelve: casi al final (créditos) o la serie tiene un capítulo visto después
-  const newest = {};
-  played.forEach(p => { const d = (p.UserData || {}).LastPlayedDate; if (p.SeriesId && d && !newest[p.SeriesId]) newest[p.SeriesId] = d; });
-  items = items.filter(it => { const u = it.UserData || {};
-    return !((u.PlayedPercentage || 0) >= 85 || (it.SeriesId && newest[it.SeriesId] && u.LastPlayedDate && newest[it.SeriesId] > u.LastPlayedDate)); });
-  if (!resumeLatest()) return items;
-  const seen = new Set();
-  return items.filter(it => !it.SeriesId || (!seen.has(it.SeriesId) && seen.add(it.SeriesId)));
+const lastDate = it => (it.UserData || {}).LastPlayedDate || "";
+const nearEnd = it => ((it.UserData || {}).PlayedPercentage || 0) >= 85;
+// acabado: casi al final, o marcado visto sin estar a medias
+const finished = it => { const u = it.UserData || {}; return nearEnd(it) || (u.Played && !(u.PlaybackPositionTicks > 0)); };
+// ¿n es justo el capítulo que va después de e? (mismo temporada +1, o el 1 de la temporada siguiente)
+function followsOn(e, n) {
+  const s = e.ParentIndexNumber, i = e.IndexNumber, ns = n.ParentIndexNumber, ni = n.IndexNumber;
+  if (s == null || i == null || ns == null || ni == null) return false;
+  return (ns === s && ni === i + 1) || (ns === s + 1 && ni === 1);
 }
-// Una sola fila: lo que va a medias sale por donde se quedó; de las series con el capítulo ya acabado, el siguiente desde el inicio
-function withNextUp(items, next, played) {
-  const newest = {}, have = new Set(items.map(it => it.SeriesId).filter(Boolean));
-  played.forEach(p => { const d = (p.UserData || {}).LastPlayedDate; if (p.SeriesId && d && !newest[p.SeriesId]) newest[p.SeriesId] = d; });
-  const all = [...items.map(it => [it, (it.UserData || {}).LastPlayedDate || ""]),
-    ...next.filter(n => n.SeriesId && !have.has(n.SeriesId) && have.add(n.SeriesId)).map(n => [n, newest[n.SeriesId] || ""])];
-  return all.sort((x, y) => x[1] < y[1] ? 1 : x[1] > y[1] ? -1 : 0).map(x => x[0]);
+async function continueRow(resume, recentEp, next) {
+  const last = {}, order = [];
+  [...resume, ...recentEp].forEach(e => { const d = lastDate(e);
+    if (!e.SeriesId || !d) return;
+    if (!last[e.SeriesId]) order.push(e.SeriesId);
+    if (!last[e.SeriesId] || d > lastDate(last[e.SeriesId])) last[e.SeriesId] = e; });
+  const inResume = {}; resume.forEach(e => inResume[e.Id] = e);
+  const nextOf = {}; next.forEach(n => { if (n.SeriesId && !nextOf[n.SeriesId]) nextOf[n.SeriesId] = n; });
+  const out = [], want = [];
+  // películas (y vídeos sueltos) a medias, como siempre
+  resume.filter(it => !it.SeriesId && !nearEnd(it)).forEach(it => out.push({it, d: lastDate(it)}));
+  const sids = order.sort((a, b) => lastDate(last[b]).localeCompare(lastDate(last[a]))).slice(0, 30);
+  await Promise.all(sids.map(async sid => {
+    const e = last[sid], d = lastDate(e);
+    if (!finished(e)) return inResume[e.Id] ? out.push({it: inResume[e.Id], d}) : want.push({id: e.Id, d});
+    const n = nextOf[sid];
+    if (n && followsOn(e, n)) return out.push({it: n, d});
+    const r = await jf(`/Shows/${sid}/Episodes`, {UserId: U(), StartItemId: e.Id, Limit: 2, IsMissing: false, Fields: FIELDS, ImageTypeLimit: 1}).catch(() => null);
+    const after = ((r && r.Items) || [])[1];
+    after ? out.push({it: after, d}) : want.push({id: e.Id, d});
+  }));
+  if (want.length) {
+    const r = await jf(`/Users/${U()}/Items`, {Ids: want.map(w => w.id).join(","), Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false}).catch(() => null);
+    const byId = {}; ((r && r.Items) || []).forEach(e => byId[e.Id] = e);
+    want.forEach(w => byId[w.id] && out.push({it: byId[w.id], d: w.d}));
+  }
+  if (!resumeLatest()) {  // también los otros capítulos a medias
+    const have = new Set(out.map(x => x.it.Id));
+    resume.filter(it => it.SeriesId && !nearEnd(it) && !have.has(it.Id)).forEach(it => out.push({it, d: lastDate(it)}));
+  }
+  return out.sort((a, b) => b.d.localeCompare(a.d)).map(x => x.it);
 }
 async function favouriteGenres(played) {
   const counts = {}, perSeries = {};

@@ -12,6 +12,9 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
@@ -85,54 +88,13 @@ fun ItemRowAdapter.retrieveResumeItems(api: ApiClient, query: GetResumeItemsRequ
 				api.itemsApi.getResumeItems(query).content
 			}
 
-			// Everflix: what's already finished doesn't come back (near the end, or a later episode of the series was watched)
-			val played = withContext(Dispatchers.IO) {
-				runCatching {
-					api.itemsApi.getItems(
-						recursive = true,
-						includeItemTypes = setOf(BaseItemKind.EPISODE),
-						isPlayed = true,
-						sortBy = setOf(ItemSortBy.DATE_PLAYED),
-						sortOrder = setOf(SortOrder.DESCENDING),
-						limit = 80,
-						enableTotalRecordCount = false,
-					).content.items
-				}.getOrDefault(emptyList())
-			}
-			val newest = mutableMapOf<UUID, java.time.LocalDateTime>()
-			for (p in played) {
-				val sid = p.seriesId ?: continue
-				val d = p.userData?.lastPlayedDate ?: continue
-				if (sid !in newest) newest[sid] = d
-			}
-			val finished = response.items.filter {
-				val u = it.userData
-				val late = it.seriesId?.let { sid -> newest[sid] }
-				!((u?.playedPercentage ?: 0.0) >= 85.0 || (late != null && u?.lastPlayedDate != null && late.isAfter(u.lastPlayedDate)))
-			}
-			// Everflix: one episode per series (the most recent one), unless turned off in Ajustes
-			val latestOnly = KoinJavaComponent.get<UserPreferences>(UserPreferences::class.java)[UserPreferences.resumeLatestPerSeries]
-			val seen = mutableSetOf<UUID>()
-			val kept = if (!latestOnly) finished else finished.filter { it.seriesId == null || seen.add(it.seriesId!!) }
-			// Everflix: one row only. Half-watched stays where you left it; series whose episode you finished show the next one from the start
+			// Everflix: de cada serie, el capítulo que viste más recientemente (aunque ya esté visto o lo estés reviendo):
+			// si lo dejaste a medias sale ese; si lo acabaste, el siguiente; si era el último de la serie, ese mismo
 			val wantsEpisodes = query.mediaTypes?.contains(MediaType.VIDEO) != false &&
 				(query.includeItemTypes == null || BaseItemKind.EPISODE in query.includeItemTypes!!)
-			val nextUp = if (!wantsEpisodes) emptyList() else withContext(Dispatchers.IO) {
-				runCatching {
-					api.tvShowsApi.getNextUp(GetNextUpRequest(
-						limit = 30,
-						fields = query.fields,
-						imageTypeLimit = 1,
-						enableResumable = false,
-						enableRewatching = false,
-					)).content.items
-				}.getOrDefault(emptyList())
+			val items = if (!wantsEpisodes) response.items.filter { !it.nearEnd() } else withContext(Dispatchers.IO) {
+				continueRow(api, response.items, query.fields)
 			}
-			val have = kept.mapNotNull { it.seriesId }.toMutableSet()
-			val items = (kept.map { it to it.userData?.lastPlayedDate } +
-				nextUp.filter { n -> n.seriesId != null && have.add(n.seriesId!!) }.map { it to newest[it.seriesId] })
-				.sortedByDescending { it.second ?: java.time.LocalDateTime.MIN }
-				.map { it.first }
 
 			setItems(
 				items = items,
@@ -151,6 +113,81 @@ fun ItemRowAdapter.retrieveResumeItems(api: ApiClient, query: GetResumeItemsRequ
 			onFailure = { error -> notifyRetrieveFinished(error as? Exception) }
 		)
 	}
+}
+
+private fun BaseItemDto.nearEnd() = (userData?.playedPercentage ?: 0.0) >= 85.0
+
+/** Acabado: casi al final, o marcado visto sin estar a medias. */
+private fun BaseItemDto.finished() = nearEnd() || (userData?.played == true && (userData?.playbackPositionTicks ?: 0L) <= 0L)
+
+/** ¿n es justo el capítulo que va después de este? (misma temporada +1, o el 1 de la temporada siguiente) */
+private fun BaseItemDto.followedBy(n: BaseItemDto): Boolean {
+	val s = parentIndexNumber ?: return false
+	val i = indexNumber ?: return false
+	val ns = n.parentIndexNumber ?: return false
+	val ni = n.indexNumber ?: return false
+	return (ns == s && ni == i + 1) || (ns == s + 1 && ni == 1)
+}
+
+/** Everflix «Continuar viendo»: una tarjeta por serie (la del capítulo tocado más recientemente) y las películas a medias. */
+private suspend fun continueRow(api: ApiClient, resume: List<BaseItemDto>, fields: Collection<org.jellyfin.sdk.model.api.ItemFields>?): List<BaseItemDto> = coroutineScope {
+	val recent = runCatching {
+		api.itemsApi.getItems(
+			recursive = true,
+			includeItemTypes = setOf(BaseItemKind.EPISODE),
+			sortBy = setOf(ItemSortBy.DATE_PLAYED),
+			sortOrder = setOf(SortOrder.DESCENDING),
+			limit = 300,
+			enableImages = false,
+			enableTotalRecordCount = false,
+		).content.items
+	}.getOrDefault(emptyList())
+	val nextUp = runCatching {
+		api.tvShowsApi.getNextUp(GetNextUpRequest(limit = 30, fields = fields, imageTypeLimit = 1, enableResumable = false, enableRewatching = false)).content.items
+	}.getOrDefault(emptyList())
+	val last = mutableMapOf<UUID, BaseItemDto>()
+	for (e in resume + recent) {
+		val sid = e.seriesId ?: continue
+		val d = e.userData?.lastPlayedDate ?: continue
+		val cur = last[sid]?.userData?.lastPlayedDate
+		if (cur == null || d.isAfter(cur)) last[sid] = e
+	}
+	val inResume = resume.associateBy { it.id }
+	val nextOf = mutableMapOf<UUID, BaseItemDto>()
+	nextUp.forEach { n -> n.seriesId?.let { if (it !in nextOf) nextOf[it] = n } }
+	val out = java.util.Collections.synchronizedList(mutableListOf<Pair<BaseItemDto, java.time.LocalDateTime?>>())
+	val want = java.util.Collections.synchronizedList(mutableListOf<Pair<UUID, java.time.LocalDateTime?>>())
+	// películas (y vídeos sueltos) a medias, como siempre
+	resume.filter { it.seriesId == null && !it.nearEnd() }.forEach { out.add(it to it.userData?.lastPlayedDate) }
+	last.entries.sortedByDescending { it.value.userData?.lastPlayedDate }.take(30).map { (sid, e) ->
+		async {
+			val d = e.userData?.lastPlayedDate
+			val n = nextOf[sid]
+			when {
+				!e.finished() -> inResume[e.id]?.let { out.add(it to d) } ?: want.add(e.id to d)
+				n != null && e.followedBy(n) -> out.add(n to d)
+				else -> {
+					val after = runCatching {
+						api.tvShowsApi.getEpisodes(seriesId = sid, startItemId = e.id, isMissing = false, limit = 2, fields = fields, imageTypeLimit = 1).content.items
+					}.getOrDefault(emptyList()).getOrNull(1)
+					if (after != null) out.add(after to d) else want.add(e.id to d)
+				}
+			}
+		}
+	}.awaitAll()
+	if (want.isNotEmpty()) {
+		val got = runCatching {
+			api.itemsApi.getItems(ids = want.map { it.first }, fields = fields, imageTypeLimit = 1, enableTotalRecordCount = false).content.items
+		}.getOrDefault(emptyList()).associateBy { it.id }
+		want.forEach { (id, d) -> got[id]?.let { out.add(it to d) } }
+	}
+	// Con «solo el último capítulo» apagado (Ajustes), también los otros capítulos a medias
+	val latestOnly = KoinJavaComponent.get<UserPreferences>(UserPreferences::class.java)[UserPreferences.resumeLatestPerSeries]
+	if (!latestOnly) {
+		val have = out.map { it.first.id }.toSet()
+		resume.filter { it.seriesId != null && !it.nearEnd() && it.id !in have }.forEach { out.add(it to it.userData?.lastPlayedDate) }
+	}
+	out.sortedByDescending { it.second ?: java.time.LocalDateTime.MIN }.map { it.first }
 }
 
 fun ItemRowAdapter.retrieveNextUpItems(api: ApiClient, query: GetNextUpRequest) {

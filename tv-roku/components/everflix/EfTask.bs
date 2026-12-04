@@ -130,7 +130,7 @@ function loadHome() as object
     if skip.count() > 0 then p.ExcludeItemIds = skip.join(",")
 
     rows = []
-    addRow(rows, "Continuar viendo", withNextUp(latestPerSeries(listOf(got[0]), listOf(got[4])), listOf(got[1]), listOf(got[4])))
+    addRow(rows, "Continuar viendo", continueRow(listOf(got[0]), listOf(got[5]), listOf(got[1])))
     addRow(rows, "Recomendado para ti", ef.getJellyfin(`Users/${efUid()}/Items`, p))
     addRow(rows, "Lo último en tu biblioteca", got[2])
     touched = []
@@ -203,77 +203,119 @@ function favoritesPerSeries(favs as object, touched as object) as object
     return items
 end function
 
-' Keeps only the most recent half-watched episode of each series (Ajustes → Continuar viendo), on by default
-function latestPerSeries(items as object, played as object) as object
-    ' Lo ya acabado no vuelve: casi al final (créditos) o la serie tiene un capítulo visto después
-    newest = {}
-    for each p in played
-        sid = p.LookupCI("SeriesId")
-        ud = p.LookupCI("UserData")
-        if isValid(sid) and isValid(ud) and isValid(ud.LastPlayedDate) and not newest.DoesExist(sid) then newest[sid] = ud.LastPlayedDate
-    end for
-    kept = []
-    for each it in items
-        ud = it.LookupCI("UserData")
-        sid = it.LookupCI("SeriesId")
-        drop = false
-        if isValid(ud) and isValid(ud.PlayedPercentage) and ud.PlayedPercentage >= 85 then drop = true
-        if isValid(sid) and newest.DoesExist(sid) and isValid(ud) and isValid(ud.LastPlayedDate) and newest[sid] > ud.LastPlayedDate then drop = true
-        if not drop then kept.push(it)
-    end for
-    items = kept
-    v = invalid
-    if isValid(m.global.session) and isValid(m.global.session.user) and isValid(m.global.session.user.settings) then v = m.global.session.user.settings["ef.resumeLatestPerSeries"]
-    if isValid(v) and LCase(`${v}`) = "false" then return items
-    out = []
-    seen = {}
-    for each it in items
-        sid = it.LookupCI("SeriesId")
-        if isValid(sid) and sid <> ""
-            if not seen.DoesExist(sid)
-                seen[sid] = true
-                out.push(it)
-            end if
-        else
-            out.push(it)
-        end if
-    end for
-    return out
+' Continuar viendo: de cada serie, el capítulo que viste más recientemente (aunque ya esté visto o lo estés
+' reviendo): si lo dejaste a medias sale ese; si lo acabaste, el siguiente; si era el último de la serie, ese mismo.
+' Con «solo el último capítulo» apagado (Ajustes), salen también los otros capítulos a medias.
+function efLastDate(it as object) as string
+    ud = it.LookupCI("UserData")
+    if isValid(ud) and isValid(ud.LookupCI("LastPlayedDate")) then return ud.LookupCI("LastPlayedDate")
+    return ""
 end function
 
-' Una sola fila: lo que va a medias sale por donde se quedó; de las series con el capítulo ya acabado, el siguiente desde el inicio
-function withNextUp(items as object, nextItems as object, played as object) as object
-    newest = {}
-    for each p in played
-        sid = p.LookupCI("SeriesId")
-        ud = p.LookupCI("UserData")
-        if isValid(sid) and isValid(ud) and isValid(ud.LastPlayedDate) and not newest.DoesExist(sid) then newest[sid] = ud.LastPlayedDate
-    end for
-    have = {}
-    all = []
-    for each it in items
-        sid = it.LookupCI("SeriesId")
-        if isValid(sid) and sid <> "" then have[sid] = true
-        ud = it.LookupCI("UserData")
-        d = ""
-        if isValid(ud) and isValid(ud.LastPlayedDate) then d = ud.LastPlayedDate
-        all.push({ it: it, d: d })
-    end for
-    for each n in nextItems
-        sid = n.LookupCI("SeriesId")
-        if isValid(sid) and sid <> "" and not have.DoesExist(sid)
-            have[sid] = true
-            d = ""
-            if newest.DoesExist(sid) then d = newest[sid]
-            all.push({ it: n, d: d })
+function efNearEnd(it as object) as boolean
+    ud = it.LookupCI("UserData")
+    return isValid(ud) and isValid(ud.LookupCI("PlayedPercentage")) and ud.LookupCI("PlayedPercentage") >= 85
+end function
+
+' acabado: casi al final, o marcado visto sin estar a medias
+function efFinished(it as object) as boolean
+    if efNearEnd(it) then return true
+    ud = it.LookupCI("UserData")
+    if not isValid(ud) or ud.LookupCI("Played") <> true then return false
+    ticks = ud.LookupCI("PlaybackPositionTicks")
+    return not isValid(ticks) or ticks <= 0
+end function
+
+' ¿n es justo el capítulo que va después de e? (misma temporada +1, o el 1 de la temporada siguiente)
+function efFollowsOn(e as object, n as object) as boolean
+    s = e.LookupCI("ParentIndexNumber")
+    i = e.LookupCI("IndexNumber")
+    ns = n.LookupCI("ParentIndexNumber")
+    ni = n.LookupCI("IndexNumber")
+    if not isValid(s) or not isValid(i) or not isValid(ns) or not isValid(ni) then return false
+    return (ns = s and ni = i + 1) or (ns = s + 1 and ni = 1)
+end function
+
+function continueRow(resume as object, recentEp as object, nextItems as object) as object
+    last = {}
+    touched = []
+    touched.Append(resume)
+    touched.Append(recentEp)
+    for each e in touched
+        sid = e.LookupCI("SeriesId")
+        d = efLastDate(e)
+        if isValid(sid) and sid <> "" and d <> ""
+            if not last.DoesExist(sid) or d > efLastDate(last[sid]) then last[sid] = e
         end if
     end for
-    all.SortBy("d", "r")
-    out = []
-    for each x in all
-        out.push(x.it)
+    inResume = {}
+    for each e in resume
+        inResume[e.Id] = e
     end for
-    return out
+    nextOf = {}
+    for each n in nextItems
+        sid = n.LookupCI("SeriesId")
+        if isValid(sid) and sid <> "" and not nextOf.DoesExist(sid) then nextOf[sid] = n
+    end for
+    out = []
+    want = []
+    ' películas (y vídeos sueltos) a medias, como siempre
+    for each it in resume
+        sid = it.LookupCI("SeriesId")
+        if (not isValid(sid) or sid = "") and not efNearEnd(it) then out.push({ it: it, d: efLastDate(it) })
+    end for
+    series = []
+    for each sid in last
+        series.push({ sid: sid, d: efLastDate(last[sid]) })
+    end for
+    series.SortBy("d", "r")
+    count = 0
+    for each x in series
+        count = count + 1
+        if count > 30 then exit for
+        e = last[x.sid]
+        if not efFinished(e)
+            if inResume.DoesExist(e.Id) then out.push({ it: inResume[e.Id], d: x.d }) else want.push({ id: e.Id, d: x.d })
+        else if nextOf.DoesExist(x.sid) and efFollowsOn(e, nextOf[x.sid])
+            out.push({ it: nextOf[x.sid], d: x.d })
+        else
+            eps = listOf(ef.getJellyfin(`Shows/${x.sid}/Episodes`, { UserId: efUid(), StartItemId: e.Id, Limit: 2, IsMissing: false, Fields: ef.fields(), ImageTypeLimit: 1 }))
+            if eps.count() > 1 then out.push({ it: eps[1], d: x.d }) else want.push({ id: e.Id, d: x.d })
+        end if
+    end for
+    if want.count() > 0
+        ids = []
+        for each w in want
+            ids.push(w.id)
+        end for
+        got = listOf(ef.getJellyfin(`Users/${efUid()}/Items`, { Ids: ids.join(","), Fields: ef.fields(), ImageTypeLimit: 1, EnableTotalRecordCount: false }))
+        byId = {}
+        for each e in got
+            byId[e.Id] = e
+        end for
+        for each w in want
+            if byId.DoesExist(w.id) then out.push({ it: byId[w.id], d: w.d })
+        end for
+    end if
+    v = invalid
+    if isValid(m.global.session) and isValid(m.global.session.user) and isValid(m.global.session.user.settings) then v = m.global.session.user.settings["ef.resumeLatestPerSeries"]
+    if isValid(v) and LCase(`${v}`) = "false"
+        ' también los otros capítulos a medias
+        have = {}
+        for each x in out
+            have[x.it.Id] = true
+        end for
+        for each it in resume
+            sid = it.LookupCI("SeriesId")
+            if isValid(sid) and sid <> "" and not efNearEnd(it) and not have.DoesExist(it.Id) then out.push({ it: it, d: efLastDate(it) })
+        end for
+    end if
+    out.SortBy("d", "r")
+    items = []
+    for each x in out
+        items.push(x.it)
+    end for
+    return items
 end function
 
 ' Courses (libraries named like "Invested Academy" or "Cursos") are there to watch on purpose, never to recommend

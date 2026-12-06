@@ -45,6 +45,9 @@ MASK = "••••••••"
 FRIEND_POST = ("/api/discover/mark", "/api/discover/taste", "/api/discover/taste/reset")
 
 
+RESCAN_SECONDS = 5 * 60  # cada cuánto mirar si han llegado videos nuevos
+
+
 class LogBuffer(logging.Handler):
     def __init__(self, size: int = 1000):
         super().__init__()
@@ -126,8 +129,25 @@ class App:
             self.run_once(cfg)
             nxt = time.time() + cfg["interval_minutes"] * 60
             self.state.update(next_run=nxt)
-            self.wake.wait(max(1, nxt - time.time()))
+            # Mientras espera la próxima pasada, mira cada pocos minutos si llegó algo nuevo.
+            while time.time() < nxt:
+                if self.wake.wait(min(RESCAN_SECONDS, max(1, nxt - time.time()))):
+                    break
+                try:
+                    if self._rescan(self.cfg()):
+                        log.info("han llegado videos nuevos: empiezo ya")
+                        break
+                except Exception:
+                    log.exception("mirando si hay videos nuevos")
             self.wake.clear()
+
+    def _rescan(self, cfg: dict) -> set[int]:
+        """Escaneo rápido (sólo lee fechas y tamaños de lo ya conocido). Devuelve los ids nuevos."""
+        lib = self.library(cfg)
+        before = {r["id"] for r in lib.db.execute("SELECT id FROM media")}
+        lib.scan(cfg["library"], exclude=config.excluded(cfg))
+        self.last_rescan = time.time()
+        return {r["id"] for r in lib.db.execute("SELECT id FROM media")} - before
 
     def run_once(self, cfg: dict) -> None:
         self.state.update(running=True, last_start=time.time(), done=0, total=0, message="escaneando")
@@ -141,13 +161,37 @@ class App:
             log.info("escaneo: %s", stats)
             self.state.update(scan={"por_carpeta": stats["por_carpeta"], "ignorados": stats["ignorados"]})
             items = lib.media(order="mtime DESC")  # lo más reciente primero (lo que acaba de llegar)
-            self.state.update(total=len(items), message="trabajando")
+            self.state.update(total=len(items), message="trabajando", waiting="", quota=[])
+            queue = collections.deque(items)
+            done_ids: set[int] = set()
+            self.last_rescan = time.time()
             changed = 0
-            for n, m in enumerate(items):
+            n = 0
+            while queue:
+                # Lo que llegue a medio camino se cuela al principio de la cola, sin esperar a la próxima pasada.
+                if time.time() - self.last_rescan > RESCAN_SECONDS:
+                    try:
+                        new = self._rescan(cfg)
+                        known = {i.id for i in queue} | done_ids
+                        fresh = [x for x in lib.media(order="mtime DESC") if x.id not in known]
+                        if fresh:
+                            log.info("videos nuevos durante la pasada: %s", ", ".join(x.label for x in fresh[:10]))
+                            queue.extendleft(reversed(fresh))
+                            self.state.update(total=self.state.get("total", 0) + len(fresh))
+                    except Exception:
+                        log.exception("mirando si hay videos nuevos")
+                m = queue.popleft()
+                done_ids.add(m.id)
                 self.state.update(current=m.label, done=n)
+                n += 1
                 try:
+                    why = freno.reason()
+                    if why:
+                        self.state.update(waiting=why)
                     freno.wait()  # nadie viendo nada en Jellyfin y por debajo del tope de procesador
+                    self.state.update(waiting="")
                     res = manager.process(m, lib, provs, settings)
+                    self.state.update(quota=[p.name for p in provs if getattr(p, "exhausted", False)])
                     if res:
                         log.info("%s: %s", m.label, res)
                         changed += sum(v in ("ok", "revisar") for v in res.values())
@@ -161,6 +205,7 @@ class App:
                 if not self.cfg()["enabled"]:
                     log.info("pausado desde la web")
                     break
+            items = done_ids
             self.state.update(done=len(items), message="terminado")
             jf = cfg.get("jellyfin", {})
             if changed and jf.get("url") and jf.get("api_key") and not settings.dry_run:
@@ -302,7 +347,7 @@ class App:
         lib = self.library(cfg)
         st = lib.statuses()
         items = []
-        for m in lib.media():
+        for m in lib.media(order="mtime DESC"):
             langs = {}
             for lang in cfg["languages"]:
                 r = st.get(m.id, {}).get(lang)

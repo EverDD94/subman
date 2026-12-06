@@ -164,6 +164,17 @@ def done(proc) -> None:
         _children.discard(proc.pid)
 
 
+def reason() -> str:
+    """Por qué está frenado ahora mismo (vacío = no lo está)."""
+    if not _started:
+        return ""
+    if _playing:
+        return "alguien está viendo algo en Jellyfin"
+    if _over:
+        return "el procesador del NAS va muy cargado"
+    return ""
+
+
 def wait() -> None:
     """Punto de espera para el trabajo pesado: no sigue mientras haya que frenar."""
     if not _started:

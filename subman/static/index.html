@@ -577,6 +577,7 @@ dialog.sheet .foot{display:none}
 .kf div{font-size:12.5px;display:flex;flex-direction:column;gap:4px;line-height:1.3}
 .kf img,.kf .noimg{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:10px;background:var(--chip)}
 
+.lib-act { margin: 10px 0 0; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, currentColor 8%, transparent); font-weight: 600; }
 /* Subtítulos */
 .ph{margin:0 0 28px}
 .ph-sub{margin:14px 0 0;font-size:18px;color:var(--muted);max-width:56ch}
@@ -821,6 +822,7 @@ dialog.sheet .foot{display:none}
       <div style="flex:1;min-width:180px;max-width:320px"><input type="text" id="search" placeholder="Buscar..."></div>
     </div>
     <div class="row" id="reasonBar" hidden style="margin-top:10px"><span class="muted">Motivo:</span> <b id="reasonName"></b> <button class="btn sec" onclick="setReason('')">Quitar</button></div>
+    <p class="lib-act" id="libActivity"></p>
     <p class="muted" id="libCount"></p>
     <table><thead><tr><th>Video</th><th id="langHead">Estado</th><th>Origen</th></tr></thead><tbody id="libBody"></tbody></table>
   </div>
@@ -1378,6 +1380,26 @@ function show(name) {
 }
 document.querySelectorAll("#tabs button[data-tab]").forEach(b => b.onclick = () => show(b.dataset.tab));
 
+// ---------- Qué está haciendo ahora (Subtítulos y Biblioteca) ----------
+function activity(s) {
+  const st = s.state || {}, q = (st.quota || []).map(n => n === "opensubtitles" ? "OpenSubtitles" : n);
+  let t;
+  if (!s.enabled) t = "⏸ En pausa: actívalo en Ajustes para que busque subtítulos.";
+  else if (st.running && !st.total) t = "🔎 Mirando las carpetas por si hay videos nuevos…";
+  else if (st.running && st.waiting) t = `⏸ Esperando: ${st.waiting}. Sigue sola en cuanto pare.`;
+  else if (st.running) t = `🔎 Buscando subtítulo de «${st.current}» (${st.done} de ${st.total}).`;
+  else t = `✓ Al día. Mira si hay videos nuevos cada 5 minutos` + (st.next_run ? `; repaso completo ${when(st.next_run)}.` : ".");
+  if (q.length) t += ` Sin descargas de ${q.join(", ")} hasta mañana.`;
+  return t;
+}
+let libTimer = null;
+async function libActivity() {
+  if (tab !== "biblioteca") { clearInterval(libTimer); libTimer = null; return; }
+  const s = await api("/api/status");
+  $("#libActivity").textContent = activity(s);
+  if (s.media !== libItems.length) loadLibrary();  // han llegado (o se han ido) videos: que salgan ya
+}
+
 // ---------- Inicio ----------
 // Sólo reescribe si cambió: si no, cada 4 s se reiniciarían las animaciones y la página «parpadea».
 function setHTML(sel, html) { const el = $(sel); if (el && el._html !== html) { el.innerHTML = html; el._html = html; } }
@@ -1399,6 +1421,7 @@ async function loadStatus() {
     if (st.last_end) html += `<p>Última pasada: ${when(st.last_end)}</p>`;
     if (st.next_run) html += `<p>Próxima: ${when(st.next_run)}</p>`;
   }
+  html += `<p class="lib-act">${esc(activity(s))}</p>`;
   setHTML("#stateBox", html);
   let fold = "";
   if (st.scan) {
@@ -1443,6 +1466,7 @@ $("#enabledHome").onchange = async e => {
 async function loadLibrary() {
   const r = await api("/api/library");
   libItems = r.items;
+  if (!libTimer) { libTimer = setInterval(libActivity, 5000); libActivity(); }
   $("#langHead").textContent = "Estado (" + r.languages.join(", ") + ")";
   renderLibrary();
 }

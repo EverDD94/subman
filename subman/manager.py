@@ -301,6 +301,12 @@ def process(media: Media, lib: Library, providers: list[Provider], cfg: Settings
         elif keep:
             subtitles.save(synced, target)
             lib.set_subtitle(media.id, lang, str(target), source, rep.verdict, detail)
+        elif rep.verdict == verify.FAIL and not any(t[1].startswith("local:") for t in tried):
+            # Ninguno de los descargados cuadra con el audio: no es que falle, es que no hay subtítulo
+            # de esta película (o el que hay es de otra). Queda pendiente y se reintenta más tarde.
+            lib.set_subtitle(media.id, lang, None, source, "pendiente", detail)
+            results[lang] = "no hay subtítulo de esta película"
+            continue
         else:
             lib.set_subtitle(media.id, lang, None, source, rep.verdict, detail)
         results[lang] = rep.verdict

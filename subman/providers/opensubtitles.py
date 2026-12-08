@@ -191,4 +191,12 @@ def _same(media: Media, fd: dict, tid) -> bool:
         return False
     if their_id and t:
         return int(their_id) == int(t)
-    return True  # nombre distinto pero sin ID para comprobarlo: puede ser el título en otro idioma
+    # Nombre distinto y sin ID para comprobarlo: puede ser el título en otro idioma, pero sólo si
+    # al menos el año cuadra (si no, es otra película: «Misión bolsa mágica» 2026 ≠ «Mission to Mars» 2000).
+    theirs = fd.get("year")
+    if media.kind != "episode" and media.year and theirs:
+        try:
+            return abs(int(theirs) - int(media.year)) <= 1
+        except (TypeError, ValueError):
+            pass
+    return True

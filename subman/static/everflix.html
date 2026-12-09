@@ -968,8 +968,12 @@ const LANG = {spa: "Español", es: "Español", esp: "Español", eng: "Inglés", 
   baq: "Euskera", eus: "Euskera", vie: "Vietnamita", ind: "Indonesio", und: "Desconocido", mul: "Varios", zxx: "Sin idioma"};
 const langName = c => !c ? "Desconocido" : LANG[c.toLowerCase()] || c.toUpperCase();
 const isSpanish = c => ["spa", "es", "esp"].includes((c || "").toLowerCase());
-function langPref() { try { return JSON.parse(localStorage.getItem("efLang") || "{}"); } catch (e) { return {}; } }
-function setLangPref(p) { try { localStorage.setItem("efLang", JSON.stringify(p)); } catch (e) {} }
+// Lo elegido a mano se recuerda sólo para esa serie o película; en lo demás mandan los favoritos de Ajustes
+function langPrefs() { try { const v = JSON.parse(localStorage.getItem("efLangBy") || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } }
+function langPref(key) { return (key && langPrefs()[key]) || {}; }
+function setLangPref(key, p) { try { if (!key) { localStorage.removeItem("efLangBy"); return; } const all = langPrefs(); all[key] = p; localStorage.setItem("efLangBy", JSON.stringify(all)); } catch (e) {} }
+const langKey = it => it ? (it.SeriesId || it.Id) : null;
+try { localStorage.removeItem("efLang"); } catch (e) {}  // lo antiguo valía para todo y tapaba los favoritos
 function langsOf(streams, type) { const out = []; (streams || []).forEach(s => { if (s.Type === type) { const c = s.Language || "und"; if (!out.includes(c)) out.push(c); } }); return out; }
 // Idiomas favoritos de Ajustes > Reproducción, guardados en Jellyfin por usuario (los mismos que en Roku y Google TV)
 let EFP = {};
@@ -985,12 +989,12 @@ async function saveEfPref(key, value) {
   d.CustomPrefs["everflix-" + key] = value;
   await jf(DP(), {userId: U(), client: "emby"}, "POST", d);
   EFP = d.CustomPrefs;
-  setLangPref({});  // lo elegido a mano en una ficha deja paso a los ajustes nuevos
+  setLangPref(null);  // lo elegido a mano en las fichas deja paso a los ajustes nuevos
 }
 const efp = k => { const v = EFP["everflix-" + k]; return v && v !== "auto" ? v : null; };
 const sameLang = (a, b) => !!a && !!b && (a.toLowerCase() === b.toLowerCase() || langName(a) === langName(b));
-function pickLangs(streams) {
-  const audios = langsOf(streams, "Audio"), subs = langsOf(streams, "Subtitle"), pref = langPref();
+function pickLangs(streams, key) {
+  const audios = langsOf(streams, "Audio"), subs = langsOf(streams, "Subtitle"), pref = langPref(key);
   const find = (list, c) => c ? list.find(x => sameLang(x, c)) : undefined;
   // audio: lo elegido a mano > favorito > segundo favorito > original (pista por defecto) > el primero
   let audio = pref.audio && audios.includes(pref.audio) ? pref.audio : null;
@@ -1072,7 +1076,7 @@ function paintDetails() {
   else if (it.Type === "Series" && det.nextUp) label = `Ver T${det.nextUp.ParentIndexNumber ?? 1} · E${det.nextUp.IndexNumber ?? 1}`;
   const meta = [it.Type === "Series" ? "Serie" : "Película", it.ProductionYear, it.OfficialRating, it.CommunityRating ? "★ " + it.CommunityRating.toFixed(1) : "",
     it.Type === "Movie" ? runText(it.RunTimeTicks) : it.ChildCount ? `${it.ChildCount} temporada${it.ChildCount > 1 ? "s" : ""}` : "", (it.Genres || []).slice(0, 3).join(", ")].filter(Boolean);
-  const L = pickLangs(streamsOf(target));
+  const L = pickLangs(streamsOf(target), langKey(it));
   det.langs = L;
   const langText = [L.audios.length > 1 ? langName(L.audio) : "", L.subs.length ? (L.sub ? "Sub. " + langName(L.sub) : "Sin subtítulos") : ""].filter(Boolean).join(" · ");
   const names = {"2": "Me encanta", "1": "Me gusta", "-1": "No me gusta"};
@@ -1149,11 +1153,11 @@ async function detailAction(k, target) {
     const L = det.langs, opts = [];
     if (L.audios.length) { opts.push(["#", "AUDIO"]); L.audios.forEach(c => opts.push(["a:" + c, langName(c), c === L.audio])); }
     if (L.subs.length) { opts.push(["#", "SUBTÍTULOS"]); L.subs.forEach(c => opts.push(["s:" + c, langName(c), c === L.sub])); opts.push(["s:", "Sin subtítulos", L.sub === ""]); }
-    const v = await choose("Idioma", "Se recuerda para lo próximo que veas.", opts);
+    const v = await choose("Idioma", "Se recuerda para este título.", opts);
     if (v === null) return;
-    const p = langPref();
+    const p = langPref(langKey(det.item));
     if (v.startsWith("a:")) p.audio = v.slice(2); else p.sub = v.slice(2);
-    setLangPref(p); paintDetails();
+    setLangPref(langKey(det.item), p); paintDetails();
   }
 }
 // menú de opciones (como los desplegables de la tele)
@@ -1581,7 +1585,7 @@ async function startPlay(id, fromStart) {
   const ms = (item.MediaSources || [])[0];
   if (!ms) { toast("No se encuentra el archivo"); return history.back(); }
   const streams = ms.MediaStreams || [];
-  const L = pickLangs(streams);
+  const L = pickLangs(streams, langKey(item));
   const audio = streams.find(s => s.Type === "Audio" && (s.Language || "und") === L.audio) || streams.find(s => s.Type === "Audio" && s.IsDefault) || streams.find(s => s.Type === "Audio");
   const sub = L.sub ? streams.find(s => s.Type === "Subtitle" && (s.Language || "und") === L.sub && s.IsTextSubtitleStream) || streams.find(s => s.Type === "Subtitle" && (s.Language || "und") === L.sub) : null;
   const pos = fromStart ? 0 : ((item.UserData || {}).PlaybackPositionTicks || 0) / 1e7;
@@ -1733,10 +1737,10 @@ async function langMenu() {
   opts.push(["s:-1", "Sin subtítulos", P.sub === -1]);
   const v = await panel("Audio y subtítulos", opts);
   if (v === null) return;
-  const t = P.video.currentTime, p = langPref();
+  const t = P.video.currentTime, p = langPref(langKey(P.item));
   if (v.startsWith("a:")) { P.audio = +v.slice(2); p.audio = (aud.find(a => a.Index === P.audio) || {}).Language || "und"; }
   else { P.sub = +v.slice(2); p.sub = P.sub === -1 ? "" : (subs.find(x => x.Index === P.sub) || {}).Language || "und"; }
-  setLangPref(p);
+  setLangPref(langKey(P.item), p);
   report("Stopped"); P.session = crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : String(Math.random()).slice(2);
   await loadSource(t); report("");
 }

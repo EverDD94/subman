@@ -122,6 +122,7 @@ private fun DetailsScreen(id: UUID) {
 	var audioLang by remember { mutableStateOf<String?>(null) }
 	var subLang by remember { mutableStateOf<String?>(null) }
 	fun play(id: UUID, fromStart: Boolean = false) {
+		videoQueueManager.setLanguagesFor(item?.let { it.seriesId ?: it.id })
 		audioLang?.let { videoQueueManager.setLastPlayedAudioLanguageIsoCode(it) }
 		videoQueueManager.setLastPlayedSubtitleLanguageIsoCode(subLang)
 		if (fromStart) playbackHelper.retrieveAndPlay(listOf(id), false, 0L, 0, context)

@@ -236,6 +236,13 @@ sub onAvailableAudioTracksChanged()
 
     preferredAudioTrackName = m.global.queueManager.callFunc("getPreferredAudioTrackName")
 
+    ' Everflix: nothing picked by hand in the player, so switch to the Roku track of the language
+    ' chosen in the detail screen or in Ajustes (Roku plays the file's default track otherwise)
+    if not isValidAndNotEmpty(preferredAudioTrackName)
+        efPickAudioTrack()
+        return
+    end if
+
     for each audioTrack in m.top.availableAudioTracks
         if isStringEqual(audioTrack.LookupCI("name"), preferredAudioTrackName)
             m.global.queueManager.callFunc("setPreferredAudioTrackIndex", audioTrack.LookupCI("Track").toint())
@@ -262,6 +269,37 @@ sub onAvailableAudioTracksChanged()
         end if
     end for
 end sub
+
+'Everflix: the Roku track for the wanted audio, by language and else by its place among the audio tracks
+sub efPickAudioTrack()
+    tracks = m.top.availableAudioTracks
+    if not isValid(m.efAudio) or not isValid(tracks) or tracks.count() < 2 then return
+    wanted = invalid
+    if isValidAndNotEmpty(m.efAudio.lang)
+        name = efLangKey(m.efAudio.lang)
+        for each t in tracks
+            if efLangKey(t.LookupCI("Language")) = name
+                wanted = t
+                exit for
+            end if
+        end for
+    end if
+    if not isValid(wanted) and m.efAudio.pos > 0 and m.efAudio.pos <= tracks.count() then wanted = tracks[m.efAudio.pos - 1]
+    if not isValid(wanted) then return
+    track = wanted.LookupCI("Track")
+    if not isValid(track) or isStringEqual(m.top.currentAudioTrack, track) then return
+    m.top.audioTrack = track
+end sub
+
+' Language code to one key per language ("spa", "es" and "esp" are all Spanish)
+function efLangKey(code as dynamic) as string
+    if not isValidAndNotEmpty(code) then return ""
+    c = LCase(code)
+    c = c.Split("-")[0]
+    keys = { es: "spa", esp: "spa", en: "eng", fr: "fra", fre: "fra", pt: "por", it: "ita", de: "deu", ger: "deu", ja: "jpn", ko: "kor", zh: "zho", chi: "zho", ru: "rus" }
+    if keys.DoesExist(c) then return keys[c]
+    return c
+end function
 
 ' setSiblingData: Set the icon and title text for the previous and next items
 '
@@ -889,6 +927,7 @@ sub onVideoContentLoaded()
     m.top.fullSubtitleData = videoContent[0].fullSubtitleData
     m.top.fullAudioData = videoContent[0].fullAudioData
     m.top.audioIndex = videoContent[0].audioIndex
+    m.efAudio = { lang: videoContent[0].audioLanguage ?? "", pos: videoContent[0].audioPosition ?? 0 }
     m.top.transcodeParams = videoContent[0].transcodeparams
     m.chapters = videoContent[0].chapters
     updateTransportButtonsStatus()
@@ -1036,6 +1075,7 @@ sub onVideoContentLoaded()
     refreshLiveOSDContent()
 
     m.top.control = VideoControl.PLAY
+    efPickAudioTrack()
 end sub
 
 ' onBufferingLogoLoadStatusChanged: Handler for changes to buffering logo image's status.

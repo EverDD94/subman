@@ -1301,10 +1301,11 @@ public class PlaybackController implements PlaybackControllerNotifiable {
             int eligibleAudioTrack = mDefaultAudioIndex;
 
             // if track switching is done without rebuilding the stream, mCurrentOptions is updated
-            // otherwise, use the server default
+            // otherwise the language chosen in the detail screen or the favourite (mDefaultAudioIndex),
+            // and only without those the server default (Everflix: this used to win and played English)
             if (mCurrentOptions.getAudioStreamIndex() != null) {
                 eligibleAudioTrack = mCurrentOptions.getAudioStreamIndex();
-            } else if (getCurrentMediaSource().getDefaultAudioStreamIndex() != null) {
+            } else if (eligibleAudioTrack < 0 && getCurrentMediaSource().getDefaultAudioStreamIndex() != null) {
                 eligibleAudioTrack = getCurrentMediaSource().getDefaultAudioStreamIndex();
             }
             switchAudioStream(eligibleAudioTrack);

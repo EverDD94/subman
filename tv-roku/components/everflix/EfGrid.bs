@@ -1,0 +1,95 @@
+import "pkg:/components/everflix/EfCommon.bs"
+import "pkg:/source/utils/misc.bs"
+
+' Páginas pequeñas: la primera sale enseguida y las siguientes llegan antes de que llegues al final
+const GRID_PAGE = 70
+
+sub init()
+    m.top.overhangVisible = false
+    m.top.optionsAvailable = false
+    m.grid = m.top.findNode("grid")
+    m.empty = m.top.findNode("empty")
+    m.count = m.top.findNode("count")
+    m.top.findNode("heading").font = ef.font(ef.FONT_BOLD, 54)
+    m.count.font = ef.font(ef.FONT_REGULAR, 26)
+    m.empty.font = ef.font(ef.FONT_REGULAR, 30)
+    m.content = CreateObject("roSGNode", "ContentNode")
+    m.grid.content = m.content
+    m.grid.observeField("itemFocused", "onFocused")
+    m.grid.observeField("itemSelected", "onSelected")
+    m.task = CreateObject("roSGNode", "EfTask")
+    m.task.observeField("result", "onPage")
+    m.loaded = 0
+    m.total = -1
+    m.loading = false
+end sub
+
+sub onSetup()
+    s = m.top.setup
+    m.top.findNode("heading").text = s.title ?? ""
+    loadMore()
+end sub
+
+sub loadMore()
+    if m.loading then return
+    if m.total >= 0 and m.loaded >= m.total then return
+    s = m.top.setup
+    params = {
+        Recursive: true,
+        IncludeItemTypes: s.types ?? "Movie,Series",
+        Genres: s.genres,
+        SortBy: "PremiereDate,SortName",
+        SortOrder: "Descending",
+        StartIndex: m.loaded,
+        Limit: GRID_PAGE
+    }
+    if isValidAndNotEmpty(s.parentId) then params.ParentId = s.parentId
+    m.loading = true
+    m.task.job = "items"
+    m.task.args = { params: params }
+    m.task.control = "RUN"
+end sub
+
+sub onPage()
+    r = m.task.result
+    m.loading = false
+    if not isValid(r) or not isValid(r.items) then return
+    m.total = r.total
+    if r.items.count() = 0 then m.total = m.loaded
+    first = m.loaded = 0
+    for each item in r.items
+        m.content.appendChild(ef.itemNode(item))
+    end for
+    m.loaded += r.items.count()
+    m.empty.visible = m.loaded = 0
+    m.empty.text = "No hay nada de este género todavía."
+    m.count.text = `${m.total} títulos · de lo más nuevo a lo más antiguo`
+    if first and m.loaded > 0 then m.grid.setFocus(true)
+end sub
+
+' Al acercarte a las dos últimas filas cargadas, pide la siguiente página
+sub onFocused()
+    if m.grid.itemFocused >= m.loaded - 14 then loadMore()
+end sub
+
+sub onSelected()
+    node = m.content.getChild(m.grid.itemSelected)
+    if isValid(node) then ef.go({ target: "details", id: node.json.Id })
+end sub
+
+sub OnScreenShown()
+    scene = m.top.getScene()
+    overhang = scene.findNode("overhang")
+    if isValid(overhang) then overhang.visible = false
+    if m.loaded > 0 then m.grid.setFocus(true) else m.top.setFocus(true)
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    if key = "play" and m.grid.hasFocus()
+        node = m.content.getChild(m.grid.itemFocused)
+        if isValid(node) then ef.go({ target: "play", item: node.json })
+        return true
+    end if
+    return false
+end function

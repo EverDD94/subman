@@ -28,6 +28,14 @@ sub onEverflixJump(data as object)
         return
     end if
 
+    ' «Ver más» de una fila de género: se abre encima, y Atrás vuelve a la fila
+    if target = "grid"
+        group = CreateObject("roSGNode", "EfGrid")
+        group.setup = data.setup
+        sceneManager.callFunc("pushScene", group)
+        return
+    end if
+
     ' Menu entries replace whatever was open, so Back always leads home
     goHome()
     if target = "home" then return

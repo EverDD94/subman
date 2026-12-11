@@ -167,10 +167,7 @@ sub loadMood()
         if m.moodContent.getChildCount() = 0 then m.empty.text = "No hay nada aquí todavía."
         return
     end if
-    k = m.kinds[m.kind]
-    types = "Movie,Series"
-    if k = "tv" then types = "Series"
-    if k = "movie" then types = "Movie"
+    types = kindTypes()
     m.loading = true
     ' a fresh worker per row: this is called from the previous worker's result, while it is still running,
     ' and a running Task ignores another RUN (that is why only the first row ever came)
@@ -190,6 +187,7 @@ sub onMoodRow(r as object)
         for each item in r.items
             node.appendChild(ef.itemNode(item))
         end for
+        node.appendChild(moreNode(node.title, mood[2], kindTypes()))
         m.loaded += r.items.count()
         if m.firstMood
             m.firstMood = false
@@ -291,6 +289,7 @@ sub buildRows(complete as boolean)
                         if node.getChildCount() < 40 then node.appendChild(ef.itemNode(item))
                     end if
                 end for
+                if node <> invalid then node.appendChild(moreNode(node.title, mood[2], kindTypes()))
             end for
         end if
         m.content = content
@@ -335,6 +334,7 @@ sub buildRows(complete as boolean)
             for each item in row.items
                 node.appendChild(ef.itemNode(item))
             end for
+            if row.name <> "Más títulos" then node.appendChild(moreNode(row.name, genresOf(row.items, row.name), m.kindMenu.visible ? kindTypes() : m.types))
         end for
     end if
     m.content = content
@@ -344,6 +344,48 @@ sub buildRows(complete as boolean)
         m.row.jumpToRowItem = [0, focus[1]]
     end if
 end sub
+
+'' Tipos de Jellyfin según Explorar / TV Shows / Películas
+function kindTypes() as string
+    k = m.kinds[m.kind]
+    if k = "tv" then return "Series"
+    if k = "movie" then return "Movie"
+    return "Movie,Series"
+end function
+
+' «Ver más» al final de una fila de género: abre la cuadrícula con todo lo de ese género
+function moreNode(title as string, genres as string, types as string) as object
+    setup = { title: title, genres: genres, types: types }
+    if isValid(m.parentId) then setup.parentId = m.parentId
+    node = CreateObject("roSGNode", "HomeData")
+    node.json = { efMore: true, Id: "ef-more", Type: "EfMore", Name: "Ver más", efSetup: setup }
+    node.title = "Ver más"
+    return node
+end function
+
+' Los nombres de género tal como los escribe Jellyfin que caen en esta fila (para pedírselos luego)
+function genresOf(items as object, rowName as string) as string
+    wanted = {}
+    for each row in genreRows()
+        if row[0] = rowName
+            for each g in row[1]
+                wanted[g] = true
+            end for
+        end if
+    end for
+    found = {}
+    out = []
+    for each item in items
+        for each g in (item.LookupCI("Genres") ?? [])
+            k = LCase(g.trim())
+            if wanted.DoesExist(k) and not found.DoesExist(g)
+                found[g] = true
+                out.push(g)
+            end if
+        end for
+    end for
+    return out.join("|")
+end function
 
 ' Explorar: todo; TV Shows: series; Películas: películas
 function kindOk(item as object) as boolean
@@ -422,14 +464,19 @@ end sub
 
 sub showFocused()
     node = focusedItem()
-    if not isValid(node) then return
+    if not isValid(node) or node.json.LookupCI("efMore") = true then return
     m.hero.item = node.json
     m.backdrop.item = node.json
 end sub
 
 sub onSelected()
     node = focusedItem()
-    if isValid(node) then ef.go({ target: "details", id: node.json.Id })
+    if not isValid(node) then return
+    if node.json.LookupCI("efMore") = true
+        ef.go({ target: "grid", setup: node.json.efSetup })
+        return
+    end if
+    ef.go({ target: "details", id: node.json.Id })
 end sub
 
 sub onRailSelected()
@@ -496,7 +543,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     if key = "play" and m.row.isInFocusChain()
         node = focusedItem()
-        if isValid(node) then ef.go({ target: "play", item: node.json })
+        if isValid(node) and node.json.LookupCI("efMore") <> true then ef.go({ target: "play", item: node.json })
         return true
     end if
     return false

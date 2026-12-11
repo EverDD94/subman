@@ -46,6 +46,7 @@ FRIEND_POST = ("/api/discover/mark", "/api/discover/taste", "/api/discover/taste
 
 
 RESCAN_SECONDS = 5 * 60  # cada cuánto mirar si han llegado videos nuevos
+ANIMATION = 16  # género «Animación» de TheMovieDB: lo que no lo es no puede bajar un anime de un canal
 
 
 class LogBuffer(logging.Handler):
@@ -2192,6 +2193,7 @@ class App:
         info = db.tv(row["tmdb"]) if row["kind"] == "tv" else db.movie(row["tmdb"])
         titles = [t for t in dict.fromkeys([row["title"], info.get("original"), info.get("name")]) if t]
         year = row["year"] or info.get("year")
+        anime = ANIMATION in (info.get("genre_ids") or [])
         only = (row.get("choice") or {}).get("channel")
         for c in chans:
             if only and c["link"] != only:
@@ -2203,14 +2205,14 @@ class App:
             if only and q is not None:  # la calidad que elegiste en ese canal
                 msgs = {k: m for k, m in msgs.items() if channels.media(m["name"], m["text"])["quality"] == q}
             if row["kind"] == "movie":
-                hit = channels.pick(list(msgs.values()), titles, year, "movie")
+                hit = channels.pick(list(msgs.values()), titles, year, "movie", anime=anime)
                 if hit:
                     return {"channel": c["link"], "title": c["title"], "ids": [hit[0]["id"]], "file": hit[0]["name"]}
                 continue
             seasons = sorted({channels.describe(m["name"], m["text"])["season"] for m in msgs.values()} - {None})
             if row["season"] is None and seasons:  # una fila por temporada, cada una con sus capítulos
                 for n in seasons[1:]:
-                    eps = channels.pick(list(msgs.values()), titles, year, "tv", n)
+                    eps = channels.pick(list(msgs.values()), titles, year, "tv", n, anime)
                     if eps and n not in dl.seasons_in(row["tmdb"]):
                         new = dl.add("tv", row["tmdb"], row["title"], row["year"], row["how"], season=n)
                         dl.set(new, source=json.dumps({"channel": c["link"], "title": c["title"],
@@ -2218,7 +2220,7 @@ class App:
                                                       ensure_ascii=False))
                 dl.set(row["id"], season=seasons[0])
                 row["season"] = seasons[0]
-            eps = channels.pick(list(msgs.values()), titles, year, "tv", row["season"])
+            eps = channels.pick(list(msgs.values()), titles, year, "tv", row["season"], anime)
             if eps and row.get("how") == "audio-es":
                 eps = [m for m in eps if {"es", "lat", "dual"} & set(channels.media(m["name"], m["text"], c)["audio"])]
             if eps:
@@ -2281,6 +2283,7 @@ class App:
         titles = [t for t in dict.fromkeys([row["title"], info.get("original"), info.get("name")]) if t]
         seasons = [int(n) for n in b.get("seasons") or []]
         orig = info.get("lang") or ""
+        anime = ANIMATION in (info.get("genre_ids") or [])
         out: list[dict] = []
         if d.get("phono", True):
             try:
@@ -2317,7 +2320,7 @@ class App:
                 continue
             name = c["title"] or c["link"]
             if kind == "movie":
-                hits = [(channels.score(m, titles, row["year"], "movie"), m) for m in msgs.values()]
+                hits = [(channels.score(m, titles, row["year"], "movie", anime=anime), m) for m in msgs.values()]
                 hits = sorted((h for h in hits if h[0] > 0), key=lambda h: (-h[0], -(h[1].get("size") or 0)))[:4]
                 for _, m in hits:  # cada versión distinta que haya en el canal
                     out.append({"source": "channel", "name": name, "link": c["link"], "file": m["name"],
@@ -2331,7 +2334,7 @@ class App:
             for q, ms in buckets.items():
                 found = sorted({channels.describe(m["name"], m["text"])["season"] for m in ms} - {None})
                 want = [n for n in (seasons or found) if n in found]
-                eps = {n: channels.pick(ms, titles, row["year"], "tv", n) for n in want}
+                eps = {n: channels.pick(ms, titles, row["year"], "tv", n, anime) for n in want}
                 allm = [m for e in eps.values() for m in e]
                 if not allm:
                     continue

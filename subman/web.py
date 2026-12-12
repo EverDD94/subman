@@ -26,7 +26,7 @@ from pathlib import Path
 import requests
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, auth, youtube, efweb, jfadmin, autoid, bot, channels, chsearch, config, convert, diagnose, discover, downloads, duplicates, friends, notices, formats, gemini, identify, jellyfin, manager, notify, peek, phono, providers, series, freno, tmdb, updater, vigia, follow, skipseg
+from . import __version__, auth, youtube, efweb, jfadmin, autoid, bot, channels, chsearch, config, convert, diagnose, discover, downloads, duplicates, friends, notices, formats, gemini, identify, jellyfin, manager, notify, peek, phono, providers, series, freno, tmdb, updater, vigia, follow, skipseg, iasubs
 from .library import Library
 
 log = logging.getLogger(__name__)
@@ -77,6 +77,7 @@ class App:
         self.conv = {"current": "", "what": "", "progress": 0.0, "message": "apagado", "started": None,
                      "done": 0, "stop": False}
         self.conv_wake = threading.Event()
+        self.ia = {"message": "apagado", "current": "", "done": 0}
         self.dl = {"message": "apagado", "current": None, "what": "", "done": 0, "total": 0, "last": 0.0, "stop": None}
         self.dl_wake = threading.Event()
         self.tg = None          # telegram.Telegram (se crea al poner el API ID y el API hash)
@@ -372,7 +373,9 @@ class App:
         return out
 
     def retry(self, media_id: int) -> dict:
-        self.library().reset(media_id)
+        lib = self.library()
+        lib.reset(media_id)
+        iasubs.forget(lib, media_id)
         self.wake.set()
         return {"ok": True}
 
@@ -438,6 +441,47 @@ class App:
         log.info("recuperado %s -> %s", f, dest)
         return {"ok": True, "dest": str(dest)}
 
+    def ia_worker(self) -> None:
+        """Subtítulos creados con IA para lo que no tiene ninguno (ver iasubs.py). De noche y sin estorbar."""
+        while True:
+            cfg = self.cfg()
+            ia = cfg["ai_subs"]
+            if not (cfg["enabled"] and ia["enabled"] and cfg["library"]):
+                self.ia.update(message="apagado", current="")
+                time.sleep(600)
+                continue
+            if not convert.in_hours(int(ia["night_start"]), int(ia["night_end"])):
+                self.ia.update(message=f"esperando la noche (de {ia['night_start']}:00 a {ia['night_end']}:00)", current="")
+                time.sleep(300)
+                continue
+            freno.wait()  # si alguien ve algo en Jellyfin, ni empezar
+            lib = self.library(cfg)
+            try:
+                item = iasubs.next_item(lib, cfg["languages"])
+            except Exception:
+                log.exception("subtítulos con IA")
+                time.sleep(600)
+                continue
+            if not item:
+                self.ia.update(message="al día: no queda ninguno sin subtítulo", current="")
+                time.sleep(1800)
+                continue
+            media, lang = item
+            self.ia.update(message="creando subtítulo con IA", current=media.label)
+            log.info("IA: creando subtítulo [%s] de %s", lang, media.label)
+            try:
+                path = iasubs.make(media, lang, cfg, config._translator(cfg))
+            except Exception as e:
+                log.warning("IA: %s: %s", media.label, e)
+                iasubs.mark(lib, media.id, lang, str(e)[:300])
+                continue
+            lib.set_subtitle(media.id, lang, path, iasubs.SOURCE, "ok",
+                             json.dumps({"source": iasubs.SOURCE, "note": iasubs.NOTE}, ensure_ascii=False))
+            iasubs.mark(lib, media.id, lang, "ok")
+            self.ia["done"] += 1
+            log.info("IA: listo %s -> %s", media.label, path)
+            self._jellyfin_refresh(cfg)
+
     def status(self) -> dict:
         cfg = self.cfg()
         counts = collections.Counter()
@@ -457,7 +501,7 @@ class App:
             total = 0
         return {"version": __version__, "state": self.state, "enabled": cfg["enabled"],
                 "problems": config.problems(cfg), "media": total, "counts": counts,
-                "missing": diagnose.summary(reasons), "auto": {**self.auto, "settings": cfg["auto"]}}
+                "missing": diagnose.summary(reasons), "auto": {**self.auto, "settings": cfg["auto"]}, "ia": self.ia}
 
     # --- carpetas elegidas en cada sección (vacío = todas) ---------------------------
     def scope(self, section: str, cfg: dict | None = None) -> list[str]:
@@ -3653,6 +3697,7 @@ def serve(config_path: str, port: int | None = None) -> None:
     vigia.Vigia(Path(config_path).parent, notify=lambda text: app._notify(app.cfg(), text)).start()
     threading.Thread(target=app.worker, name="trabajador", daemon=True).start()
     threading.Thread(target=app.converter, name="conversión", daemon=True).start()
+    threading.Thread(target=app.ia_worker, name="subtítulos-ia", daemon=True).start()
     threading.Thread(target=app.automatic, name="automático", daemon=True).start()
     app.update_finished()
     threading.Thread(target=app.updates, name="actualizaciones", daemon=True).start()

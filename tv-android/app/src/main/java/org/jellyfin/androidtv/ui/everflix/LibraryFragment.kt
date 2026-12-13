@@ -231,9 +231,9 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 			}
 		}
 	}
-	// «Ver más»: la cuadrícula con todo lo de un género (título, géneros de Jellyfin, tipos)
+	// «Ver todas»: la cuadrícula con todo lo de un género (título, géneros de Jellyfin, tipos)
 	var grid by remember { mutableStateOf<Triple<String, Set<String>, Set<BaseItemKind>>?>(null) }
-	// al cerrar la cuadrícula, el foco vuelve a la tarjeta «Ver más» de la que saliste
+	// al cerrar la cuadrícula, el foco vuelve a la tarjeta «Ver todas» de la que saliste
 	var gridFrom by remember { mutableStateOf<String?>(null) }
 	val moreFocus = remember { FocusRequester() }
 	LaunchedEffect(grid) { if (grid == null && gridFrom != null) runCatching { moreFocus.requestFocus() } }
@@ -286,6 +286,18 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 								horizontalArrangement = Arrangement.spacedBy(20.dp),
 								contentPadding = PaddingValues(start = 24.dp, end = 48.dp, top = 10.dp, bottom = 12.dp),
 							) {
+								// Al principio de cada fila de género, «Ver todas» abre la cuadrícula con todo
+								val more = when {
+									mood?.first == ALL_MOODS -> moodGenres[name]
+									rowIndex == 0 || name == "Más títulos" -> null
+									else -> genresOfRow(name, rowItems)
+								}
+								if (!more.isNullOrEmpty()) item(key = "ver-todas") {
+									MoreCard(
+										modifier = if (name == gridFrom) Modifier.focusRequester(moreFocus) else Modifier,
+										onClick = { gridFrom = name; grid = Triple(name, more, if (mood != null) moodKinds else kinds) },
+									)
+								}
 								itemsIndexed(rowItems, key = { _, it -> it.id }) { index, item ->
 									LibraryCard(
 										api = api,
@@ -293,18 +305,6 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 										modifier = if (rowIndex == 0 && index == 0) Modifier.focusRequester(firstCard) else Modifier,
 										onFocus = { current = item },
 										onClick = { navigationRepository.navigate(Destinations.itemDetails(item.id)) },
-									)
-								}
-								// Al final de cada fila de género, «Ver más» abre la cuadrícula con todo
-								val more = when {
-									mood?.first == ALL_MOODS -> moodGenres[name]
-									rowIndex == 0 || name == "Más títulos" -> null
-									else -> genresOfRow(name, rowItems)
-								}
-								if (!more.isNullOrEmpty()) item(key = "ver-mas") {
-									MoreCard(
-										modifier = if (name == gridFrom) Modifier.focusRequester(moreFocus) else Modifier,
-										onClick = { gridFrom = name; grid = Triple(name, more, if (mood != null) moodKinds else kinds) },
 									)
 								}
 							}
@@ -344,13 +344,13 @@ private fun MoreCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
 			.clickable(interactionSource = interaction, indication = null, onClick = onClick),
 		contentAlignment = Alignment.Center,
 	) {
-		Text("Ver más  ›", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.W800)
+		Text("Ver todas  ›", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.W800)
 	}
 }
 
 private const val GRID_PAGE = 60
 
-/** «Ver más»: todo lo de un género en cuadrícula (hacia los lados y hacia abajo); carga más al acercarte al final. */
+/** «Ver todas»: todo lo de un género en cuadrícula (hacia los lados y hacia abajo); carga más al acercarte al final. */
 @Composable
 private fun GenreGrid(
 	api: ApiClient,

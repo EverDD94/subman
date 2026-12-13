@@ -118,18 +118,81 @@ def describe(name: str, text: str = "") -> dict:
     return out
 
 
-def score(msg: dict, titles: list[str], year: int | None, kind: str, season: int | None = None) -> float:
-    """0 = no es; cuanto más alto, más seguro. ``msg``: {name, text, size}."""
-    d = describe(msg.get("name") or "", msg.get("text") or "")
+# Palabras que acompañan al título sin ser parte de él: calidad, idioma, temporada/capítulo, etiquetas…
+_NOISE = set("""temporada temp season cap capitulo episodio episode ep completa complete serie series pelicula movie film
+titulo title nombre audio latino lat castellano espanol esp spa spanish english ingles eng japones jap jpn dual sub subs
+subtitulado subtitulada subtitulos vose vosi multi multisub hd fhd uhd full web dl rip webdl webrip bdrip dvdrip brrip
+bluray hdtv hdr dv aac ac3 dts ddp mkv mp4 avi gala debate final parte part estreno nuevo nueva new extendida extended
+version director cut remastered remasterizada imax unrated hevc avc x264 x265 h264 h265 10bit 8bit 4k""".split())
+_NOISE_RX = re.compile(r"(?:s?\d{1,4}(?:e\d{1,4})*|\d{1,2}x\d{1,3}|[est]\d{1,4}|cap\d+|ep\d+|\d{3,4}p|ddp?\d+|h\d{3})")
+_STOP = re.compile(r"(?i)^\W*(sinopsis|synopsis|descripci[oó]n|argumento|trama|resumen|plot|rese[ñn]a|reparto|elenco)\b")
+
+
+def _noise(w: str) -> bool:
+    return w in _NOISE or bool(_NOISE_RX.fullmatch(w))
+
+
+def heads(name: str, text: str = "") -> list[list[str]]:
+    """Las líneas donde puede ir el título: el nombre del archivo y el principio del mensaje (no la
+    sinopsis: ahí «animales» sale en cualquier anime). Sin [etiquetas], @canales ni #hashtags."""
+    lines = [Path(name).stem] if name else []
+    for ln in (text or "").splitlines()[:6]:
+        if _STOP.match(ln):
+            break
+        if ln.strip():
+            lines.append(ln)
+    out = []
+    for ln in lines:
+        ln = re.sub(r"\[[^\]]*\]|\{[^}]*\}|[@#]\w+", " ", ln)
+        w = words(ln)
+        if w:
+            out.append(w)
+    return out
+
+
+def title_at(line: list[str], want: list[str]) -> str:
+    """¿La línea empieza por el título (quitando lo que no es título delante)? "" = no; "end" = y detrás sólo
+    hay calidad, año, capítulo…; "more" = detrás sigue otra palabra («Animales fantásticos» no es «Animales»)."""
+    i = 0
+    while i < len(line) and _noise(line[i]) and line[i] not in want[:1]:
+        i += 1
+    if line[i:i + len(want)] != want:
+        return ""
+    rest = line[i + len(want):]
+    return "end" if not rest or _noise(rest[0]) else "more"
+
+
+def is_anime(name: str, text: str = "") -> bool:
+    t = unicodedata.normalize("NFKD", f"{name or ''} {text or ''}").encode("ascii", "ignore").decode().lower()
+    return bool(re.search(r"(?<![a-z])(anime|animes|animeflv|crunchyroll|fansub)(?![a-z])", t))
+
+
+def score(msg: dict, titles: list[str], year: int | None, kind: str, season: int | None = None,
+          anime: bool | None = None) -> float:
+    """0 = no es; cuanto más alto, más seguro. ``msg``: {name, text, size}. ``anime``: False si lo que se pide
+    no es animación (entonces lo que diga «anime» no vale).
+
+    El título tiene que ir al principio del nombre del archivo o de una de las primeras líneas del mensaje
+    (no basta con que sus palabras salgan en la sinopsis), y si detrás va otra palabra («Animales fantásticos»
+    para «Animales») el año tiene que coincidir."""
+    name, text = msg.get("name") or "", msg.get("text") or ""
+    d = describe(name, text)
     if kind == "tv":
         if d["episode"] is None or (season is not None and d["season"] != season):
             return 0
     elif d["episode"] is not None:
         return 0  # un capítulo no es una película
+    if anime is False and is_anime(name, text):
+        return 0
+    year_ok = bool(year and d["year"] and abs(d["year"] - year) <= 1)
+    lines = heads(name, text)
     best = 0.0
     for t in titles:
         want = words(t)
-        if want and all(w in d["words"] for w in want):
+        if not want:
+            continue
+        hits = {title_at(ln, want) for ln in lines} - {""}
+        if "end" in hits or ("more" in hits and year_ok):
             best = max(best, 1 + len(want) / 10)
     if not best:
         return 0
@@ -140,10 +203,11 @@ def score(msg: dict, titles: list[str], year: int | None, kind: str, season: int
     return best
 
 
-def pick(msgs: list[dict], titles: list[str], year: int | None, kind: str, season: int | None = None) -> list[dict]:
+def pick(msgs: list[dict], titles: list[str], year: int | None, kind: str, season: int | None = None,
+         anime: bool | None = None) -> list[dict]:
     """La película (una) o los capítulos de la temporada (uno por capítulo), lo más grande que no pase de 4 GB
     en 1080p: se prefiere el que diga 1080p y, si no, el más pesado."""
-    hits = [(score(m, titles, year, kind, season), m) for m in msgs]
+    hits = [(score(m, titles, year, kind, season, anime), m) for m in msgs]
     hits = [(s, m) for s, m in hits if s > 0]
     if not hits:
         return []

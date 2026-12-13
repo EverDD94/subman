@@ -19,7 +19,9 @@ sub init()
     m.grid.observeField("itemSelected", "onSelected")
     m.task = CreateObject("roSGNode", "EfTask")
     m.task.observeField("result", "onPage")
-    m.loaded = 0
+    m.loaded = 0   ' cuántos ha devuelto Jellyfin (para pedir la página siguiente)
+    m.shown = 0    ' cuántas tarjetas hay (sin copias repetidas)
+    m.seen = {}
     m.total = -1
     m.loading = false
 end sub
@@ -57,19 +59,40 @@ sub onPage()
     m.total = r.total
     if r.items.count() = 0 then m.total = m.loaded
     first = m.loaded = 0
+    ' la misma película en varios archivos (copias que Duplicados aún no ha apartado) sale una sola vez
     for each item in r.items
-        m.content.appendChild(ef.itemNode(item))
+        k = copyKey(item)
+        if not m.seen.DoesExist(k)
+            m.seen[k] = true
+            m.content.appendChild(ef.itemNode(item))
+            m.shown += 1
+        end if
     end for
     m.loaded += r.items.count()
-    m.empty.visible = m.loaded = 0
+    m.empty.visible = m.shown = 0
     m.empty.text = "No hay nada de este género todavía."
     m.count.text = `${m.total} títulos · de lo más nuevo a lo más antiguo`
-    if first and m.loaded > 0 then m.grid.setFocus(true)
+    if first and m.shown > 0 then m.grid.setFocus(true)
+    ' si una página entera eran copias y aún no hay dos filas, pide la siguiente
+    if m.shown < 14 and m.loaded < m.total then loadMore()
 end sub
+
+' Misma ficha de TheMovieDB (o IMDb) y mismo tipo = la misma película o serie
+function copyKey(item as object) as string
+    ids = item.LookupCI("ProviderIds")
+    t = item.LookupCI("Type") ?? ""
+    if isValid(ids)
+        tmdb = ids.LookupCI("Tmdb")
+        if isValidAndNotEmpty(tmdb) then return `${t}:tmdb:${tmdb}`
+        imdb = ids.LookupCI("Imdb")
+        if isValidAndNotEmpty(imdb) then return `${t}:imdb:${imdb}`
+    end if
+    return `id:${item.LookupCI("Id")}`
+end function
 
 ' Al acercarte a las dos últimas filas cargadas, pide la siguiente página
 sub onFocused()
-    if m.grid.itemFocused >= m.loaded - 14 then loadMore()
+    if m.grid.itemFocused >= m.shown - 14 then loadMore()
 end sub
 
 sub onSelected()
@@ -81,7 +104,7 @@ sub OnScreenShown()
     scene = m.top.getScene()
     overhang = scene.findNode("overhang")
     if isValid(overhang) then overhang.visible = false
-    if m.loaded > 0 then m.grid.setFocus(true) else m.top.setFocus(true)
+    if m.shown > 0 then m.grid.setFocus(true) else m.top.setFocus(true)
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean

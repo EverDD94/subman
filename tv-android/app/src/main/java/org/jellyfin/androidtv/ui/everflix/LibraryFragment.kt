@@ -74,6 +74,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.api.ImageType
@@ -350,6 +351,14 @@ private fun MoreCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
 
 private const val GRID_PAGE = 60
 
+/** Misma ficha de TheMovieDB (o IMDb) y mismo tipo = la misma película o serie. */
+private fun copyKey(item: BaseItemDto): String {
+	val ids = item.providerIds.orEmpty().mapKeys { it.key.lowercase() }
+	return ids["tmdb"]?.takeIf { it.isNotBlank() }?.let { "${item.type}:tmdb:$it" }
+		?: ids["imdb"]?.takeIf { it.isNotBlank() }?.let { "${item.type}:imdb:$it" }
+		?: "id:${item.id}"
+}
+
 /** «Ver todas»: todo lo de un género en cuadrícula (hacia los lados y hacia abajo); carga más al acercarte al final. */
 @Composable
 private fun GenreGrid(
@@ -365,12 +374,16 @@ private fun GenreGrid(
 	var items by remember(title) { mutableStateOf<List<BaseItemDto>>(emptyList()) }
 	var total by remember(title) { mutableIntStateOf(-1) }
 	var loading by remember(title) { mutableStateOf(false) }
+	// fetched: cuántos ha devuelto Jellyfin; seen: la misma película en varios archivos (copias que
+	// Duplicados aún no ha apartado) sale una sola vez
+	var fetched by remember(title) { mutableIntStateOf(0) }
+	val seen = remember(title) { mutableSetOf<String>() }
 	val state = rememberLazyGridState()
 	val first = remember { FocusRequester() }
 	val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= items.size - 18 } }
 
 	LaunchedEffect(title, nearEnd, loading) {
-		if (loading || !nearEnd || (total >= 0 && items.size >= total)) return@LaunchedEffect
+		if (loading || !nearEnd || (total >= 0 && fetched >= total)) return@LaunchedEffect
 		loading = true
 		val page = withContext(Dispatchers.IO) {
 			runCatching {
@@ -381,16 +394,17 @@ private fun GenreGrid(
 					genres = genres,
 					sortBy = setOf(ItemSortBy.PREMIERE_DATE, ItemSortBy.SORT_NAME),
 					sortOrder = setOf(SortOrder.DESCENDING),
-					fields = ItemRepository.browseFields,
-					startIndex = items.size,
+					fields = ItemRepository.browseFields + ItemFields.PROVIDER_IDS,
+					startIndex = fetched,
 					limit = GRID_PAGE,
 				).content
 			}.onFailure { Timber.w(it, "Failed to load genre grid") }.getOrNull()
 		}
-		if (page == null) { total = items.size } else {
+		if (page == null) { total = fetched } else {
 			val wasEmpty = items.isEmpty()
-			items = items + page.items
-			total = if (page.items.isEmpty()) items.size else page.totalRecordCount
+			fetched += page.items.size
+			items = items + page.items.filter { seen.add(copyKey(it)) }
+			total = if (page.items.isEmpty()) fetched else page.totalRecordCount
 			if (wasEmpty && items.isNotEmpty()) { delay(50); runCatching { first.requestFocus() } }
 		}
 		loading = false

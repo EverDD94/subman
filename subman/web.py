@@ -46,6 +46,8 @@ FRIEND_POST = ("/api/discover/mark", "/api/discover/taste", "/api/discover/taste
 
 
 RESCAN_SECONDS = 5 * 60  # cada cuánto mirar si han llegado videos nuevos
+DUPES_FIRST_DELAY = 3 * 60  # la primera búsqueda automática de duplicados, al poco de arrancar
+DUPES_EVERY = 6 * 3600     # y luego cada 6 horas
 ANIMATION = 16  # género «Animación» de TheMovieDB: lo que no lo es no puede bajar un anime de un canal
 
 
@@ -68,6 +70,7 @@ class App:
         self.state = {"running": False, "current": "", "done": 0, "total": 0,
                       "last_start": None, "last_end": None, "next_run": None, "message": "", "scan": None}
         self.dupes = {"running": False, "message": "", "groups": None, "at": None}
+        self._load_dupes()
         self.names = {"running": False, "message": "", "result": None, "at": None, "auto": None, "stop": False}
         self.series = {"running": False, "message": "", "error": None, "result": None, "at": None, "auto": None}
         self.auto = {"message": "", "last": None}
@@ -1045,6 +1048,7 @@ class App:
                     message=f"buscando videos: {n} encontrados"))
             groups = duplicates.find(lib, cfg, lambda msg: self.dupes.update(message=msg))
             self.dupes.update(groups=groups, at=time.time(), message="")
+            self._save_dupes()
             log.info("duplicados: %d grupos", len(groups))
             return groups
         except Exception as e:
@@ -1053,6 +1057,42 @@ class App:
             return None
         finally:
             self.dupes.update(running=False)
+
+    # La última búsqueda se guarda en disco: antes se perdía al reiniciar o actualizar y la página
+    # quedaba vacía, como si no hubiera duplicados.
+    def _dupes_path(self) -> Path:
+        return Path(self.config_path).parent / "duplicados.json"
+
+    def _load_dupes(self) -> None:
+        try:
+            d = json.loads(self._dupes_path().read_text(encoding="utf-8"))
+            self.dupes.update(groups=d.get("groups"), at=d.get("at"))
+        except (OSError, ValueError):
+            pass
+
+    def _save_dupes(self) -> None:
+        try:
+            tmp = self._dupes_path().with_suffix(".tmp")
+            tmp.write_text(json.dumps({"groups": self.dupes["groups"], "at": self.dupes["at"]}, ensure_ascii=False),
+                           encoding="utf-8")
+            tmp.replace(self._dupes_path())
+        except (OSError, TypeError) as e:
+            log.warning("no se pudo guardar la lista de duplicados: %s", e)
+
+    def dupes_watch(self) -> None:
+        """Busca duplicados sola (sólo los busca, no aparta nada): al poco de arrancar y cada pocas horas,
+        para que la página esté siempre al día sin tener que darle a «Buscar»."""
+        time.sleep(DUPES_FIRST_DELAY)
+        while True:
+            try:
+                cfg = self.cfg()
+                stale = not self.dupes["at"] or time.time() - self.dupes["at"] > DUPES_EVERY
+                if cfg["library"] and stale and not self.dupes["running"]:
+                    self.dupes.update(running=True, message="búsqueda automática", error=None)
+                    self._find_dupes()
+            except Exception:
+                log.exception("búsqueda automática de duplicados")
+            time.sleep(600)
 
     def dupes_state(self) -> dict:
         cfg = self.cfg()
@@ -1098,6 +1138,7 @@ class App:
                     errors.append(f"{f['name']}: {e}")
             g["files"] = [f for f in g["files"] if f["id"] not in moved]
         self.dupes["groups"] = [g for g in self.dupes["groups"] or [] if len(g["files"]) > 1]
+        self._save_dupes()
         jf = cfg.get("jellyfin", {})
         if moved and jf.get("url") and jf.get("api_key"):
             try:
@@ -3655,6 +3696,7 @@ def serve(config_path: str, port: int | None = None) -> None:
     freno.start(app.cfg)
     vigia.Vigia(Path(config_path).parent, notify=lambda text: app._notify(app.cfg(), text)).start()
     threading.Thread(target=app.worker, name="trabajador", daemon=True).start()
+    threading.Thread(target=app.dupes_watch, name="vigia-duplicados", daemon=True).start()
     threading.Thread(target=app.converter, name="conversión", daemon=True).start()
     threading.Thread(target=app.automatic, name="automático", daemon=True).start()
     app.update_finished()

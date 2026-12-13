@@ -134,16 +134,21 @@ def pick(files: list[dict]) -> None:
 
 def find(lib: Library, cfg: dict, progress=lambda msg: None) -> list[dict]:
     movies = lib.media("kind='movie'")
-    by_tail: dict[tuple[str, str], Media] = {}
+    by_path = {m.path: m for m in movies}
+    by_tail: dict[tuple[str, str], list[Media]] = {}
     by_name: dict[str, list[Media]] = {}
     for m in movies:
-        by_tail[_tail(m.path)] = m
+        by_tail.setdefault(_tail(m.path), []).append(m)
         by_name.setdefault(_tail(m.path)[1], []).append(m)
 
     def local(path: str) -> Media | None:
-        m = by_tail.get(_tail(path))
-        if m:
-            return m
+        # mismo camino que ve Jellyfin; si no, carpeta + archivo, pero sólo si no hay dos iguales
+        # («Película (2025) [tmdbid-1]/Película (2025).mkv» puede estar en dos sitios)
+        if path in by_path:
+            return by_path[path]
+        same_tail = by_tail.get(_tail(path), [])
+        if len(same_tail) == 1:
+            return same_tail[0]
         same = by_name.get(_tail(path)[1], [])
         return same[0] if len(same) == 1 else None
 

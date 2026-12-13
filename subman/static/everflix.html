@@ -960,6 +960,9 @@ async function pageGenre(main, alive, q) {
     SortBy: "PremiereDate,SortName", SortOrder: "Descending", Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: true, Limit: PAGE};
   main.innerHTML = `<div class="page"><h1>${esc(title)}</h1><p class="sub" id="gcount">Cargando…</p></div><div class="grid" id="ggrid"></div><div id="gmore" style="height:1px"></div>`;
   let loaded = 0, total = -1, busy = false;
+  // la misma película en varios archivos (copias que Duplicados aún no ha apartado) sale una sola vez
+  const seen = new Set(), copyKey = it => { const p = it.ProviderIds || {};
+    return p.Tmdb ? `${it.Type}:tmdb:${p.Tmdb}` : p.Imdb ? `${it.Type}:imdb:${p.Imdb}` : `id:${it.Id}`; };
   const more = async () => {
     if (busy || (total >= 0 && loaded >= total) || !alive()) return;
     busy = true;
@@ -969,8 +972,9 @@ async function pageGenre(main, alive, q) {
     const its = (r && r.Items) || [];
     total = r ? (its.length ? r.TotalRecordCount : loaded) : loaded;
     loaded += its.length;
+    const fresh = its.filter(it => { const k = copyKey(it); if (seen.has(k)) return false; seen.add(k); return true; });
     const tmp = document.createElement("div");
-    tmp.innerHTML = its.map(it => card(it, "poster")).join("");
+    tmp.innerHTML = fresh.map(it => card(it, "poster")).join("");
     tmp.querySelectorAll(".card").forEach(c => { const it = store.get(c.dataset.k); c.onclick = () => openItem(it); $("#ggrid").appendChild(c); });
     $("#gcount").textContent = total ? `${total} títulos · de lo más nuevo a lo más antiguo` : "No hay nada de este género todavía.";
     // si aún no llena la pantalla, sigue cargando

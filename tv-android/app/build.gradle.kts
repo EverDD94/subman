@@ -44,6 +44,15 @@ android {
 				keyPassword = signingKeyPassword
 			}
 		}
+
+		// Everflix se publica como debug: sin una clave fija, cada compilación en GitHub firmaba con otra
+		// clave nueva y el Fire TV / Google TV no dejaba instalar la versión nueva encima de la vieja.
+		getByName("debug") {
+			storeFile = rootProject.file("everflix-debug.keystore")
+			storePassword = "android"
+			keyAlias = "androiddebugkey"
+			keyPassword = "android"
+		}
 	}
 
 	dependenciesInfo {

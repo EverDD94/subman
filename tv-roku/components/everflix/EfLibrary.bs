@@ -187,7 +187,7 @@ sub onMoodRow(r as object)
         for each item in r.items
             node.appendChild(ef.itemNode(item))
         end for
-        node.appendChild(moreNode(node.title, mood[2], kindTypes()))
+        node.insertChild(moreNode(node.title, mood[2], kindTypes()), 0)
         m.loaded += r.items.count()
         if m.firstMood
             m.firstMood = false
@@ -289,7 +289,7 @@ sub buildRows(complete as boolean)
                         if node.getChildCount() < 40 then node.appendChild(ef.itemNode(item))
                     end if
                 end for
-                if node <> invalid then node.appendChild(moreNode(node.title, mood[2], kindTypes()))
+                if node <> invalid then node.insertChild(moreNode(node.title, mood[2], kindTypes()), 0)
             end for
         end if
         m.content = content
@@ -334,7 +334,7 @@ sub buildRows(complete as boolean)
             for each item in row.items
                 node.appendChild(ef.itemNode(item))
             end for
-            if row.name <> "Más títulos" then node.appendChild(moreNode(row.name, genresOf(row.items, row.name), m.kindMenu.visible ? kindTypes() : m.types))
+            if row.name <> "Más títulos" then node.insertChild(moreNode(row.name, genresOf(row.items, row.name), m.kindMenu.visible ? kindTypes() : m.types), 0)
         end for
     end if
     m.content = content
@@ -353,13 +353,13 @@ function kindTypes() as string
     return "Movie,Series"
 end function
 
-' «Ver más» al final de una fila de género: abre la cuadrícula con todo lo de ese género
+' «Ver todas» al principio de una fila de género: abre la cuadrícula con todo lo de ese género
 function moreNode(title as string, genres as string, types as string) as object
     setup = { title: title, genres: genres, types: types }
     if isValid(m.parentId) then setup.parentId = m.parentId
     node = CreateObject("roSGNode", "HomeData")
-    node.json = { efMore: true, Id: "ef-more", Type: "EfMore", Name: "Ver más", efSetup: setup }
-    node.title = "Ver más"
+    node.json = { efMore: true, Id: "ef-more", Type: "EfMore", Name: "Ver todas", efSetup: setup }
+    node.title = "Ver todas"
     return node
 end function
 
@@ -464,7 +464,10 @@ end sub
 
 sub showFocused()
     node = focusedItem()
-    if not isValid(node) or node.json.LookupCI("efMore") = true then return
+    if not isValid(node) then return
+    ' en «Ver todas» (la primera tarjeta) se enseña el primer título de la fila
+    if node.json.LookupCI("efMore") = true then node = node.getParent().getChild(1)
+    if not isValid(node) then return
     m.hero.item = node.json
     m.backdrop.item = node.json
 end sub

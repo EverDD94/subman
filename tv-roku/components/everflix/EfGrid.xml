@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Everflix: «Ver más» de una fila de género. Todo lo de ese género en cuadrícula (hacia los lados y hacia abajo),
+<!-- Everflix: «Ver todas» de una fila de género. Todo lo de ese género en cuadrícula (hacia los lados y hacia abajo),
      se va cargando a medida que bajas. -->
 <component name="EfGrid" extends="JFScreen">
   <children>

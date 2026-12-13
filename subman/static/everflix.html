@@ -541,12 +541,12 @@ function card(it, kind = "wide") {
       ${it.efSuggestion && !it.efSuggestion.have && !it.efSuggestion.asked ? `<div class="badge">${ADMIN ? "Descargar" : "Pedir"}</div>` : ""}</div>
     ${kind === "person" ? `<b>${esc(it.Name)}</b>` : `<b>${esc(title)}</b><span>${esc(sub)}</span>`}</button>`;
 }
-// more: a dónde lleva «Ver más» al final de la fila (la cuadrícula con todo lo de ese género)
+// more: a dónde lleva «Ver todas» al principio de la fila (la cuadrícula con todo lo de ese género)
 function rowHtml(title, items, kind = "wide", extra = "", more = "") {
   if (!items || !items.length) return "";
   return `<section class="row"><h2>${esc(title)}${extra ? ` <small>${esc(extra)}</small>` : ""}</h2><div class="strip">
     <button class="nav l" type="button" aria-label="Anteriores">${ico("left")}</button>
-    <div class="track">${items.map(it => card(it, kind)).join("")}${more ? `<a class="card ${kind} more" href="${esc(more)}"><div class="pic">Ver más ›</div></a>` : ""}</div>
+    <div class="track">${more ? `<a class="card ${kind} more" href="${esc(more)}"><div class="pic">Ver todas ›</div></a>` : ""}${items.map(it => card(it, kind)).join("")}</div>
     <button class="nav r" type="button" aria-label="Siguientes">${ico("right")}</button></div></section>`;
 }
 function wireCards(root, onFocus) {
@@ -947,7 +947,7 @@ async function pageLibrary(kind, id, ) {
   $("#rows").querySelectorAll(".grid .card").forEach(c => { const it = store.get(c.dataset.k); c.onclick = () => openItem(it); c.onmouseenter = () => onFocus(it); });
 }
 
-// «Ver más»: todo lo de un género en cuadrícula, cargando más al bajar
+// «Ver todas»: todo lo de un género en cuadrícula, cargando más al bajar
 function genreLink(title, genres, types, parent) {
   const q = new URLSearchParams({n: title, g: genres, t: types || "Movie,Series"});
   if (parent) q.set("p", parent);

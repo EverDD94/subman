@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Everflix: «Ver más» de una fila de género. Todo lo de ese género en cuadrícula (hacia los lados y hacia abajo),
+     se va cargando a medida que bajas. -->
+<component name="EfGrid" extends="JFScreen">
+  <children>
+    <Rectangle width="1920" height="1080" color="0x0B0D12FF" />
+    <Label id="heading" translation="[170, 60]" width="1600" color="0xF4F2EEFF" />
+    <Label id="count" translation="[170, 130]" width="1600" color="0x9AA0ADFF" />
+    <Label id="empty" translation="[170, 260]" width="1600" color="0x9AA0ADFF" text="Cargando…" />
+    <MarkupGrid
+      id="grid"
+      translation="[170, 200]"
+      itemComponentName="EfPosterCard"
+      numColumns="7"
+      numRows="2"
+      itemSize="[220, 400]"
+      itemSpacing="[36, 30]"
+      vertFocusAnimationStyle="floatingFocus"
+      drawFocusFeedback="false" />
+  </children>
+  <interface>
+    <field id="setup" type="assocarray" onChange="onSetup" />
+  </interface>
+</component>

@@ -75,7 +75,7 @@ import kotlin.time.Duration.Companion.seconds
 
 class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyListener {
 	companion object {
-		private var lastGenres: List<String>? = null
+		private var lastPicks: List<java.util.UUID> = emptyList()
 	}
 
 	private val api by inject<ApiClient>()
@@ -136,13 +136,18 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			} else {
 				rows.add(helper.loadResumeVideo())
 				// "Siguiente" now lives inside "Continuar viendo" (one entry per series)
-				// Remembered from last time so the home screen never waits for it; refreshed in the background
-				val topGenres = lastGenres ?: kotlinx.coroutines.withTimeoutOrNull(1500) { runCatching { helper.favouriteGenres(api) }.getOrNull() }.orEmpty()
-				if (lastGenres != null) launch { runCatching { helper.favouriteGenres(api) }.onSuccess { lastGenres = it } }
-				else lastGenres = topGenres.takeIf { it.isNotEmpty() }
-				if (topGenres.isNotEmpty()) rows.add(helper.loadForYou("Recomendado para ti", ItemSortBy.RANDOM, unwatchedOnly = true, genres = topGenres, minRating = 6.0))
+				// Recomendado para ti: lo que más va con tus gustos (ver forYouPicks). Si tarda, lo de la vez anterior,
+				// y se recalcula por detrás para la próxima
+				val picks = kotlinx.coroutines.withTimeoutOrNull(2500) { runCatching { helper.forYouPicks(api) }.getOrNull() }
+					?: lastPicks.also { launch { runCatching { helper.forYouPicks(api) }.onSuccess { lastPicks = it } } }
+				if (picks.isNotEmpty()) {
+					lastPicks = picks
+					rows.add(helper.loadForYou("Recomendado para ti", ItemSortBy.RANDOM, ids = picks))
+				}
 				// Without a viewing history: random picks of what you haven't seen (changes every load)
 				else rows.add(helper.loadForYou("Recomendado para ti", ItemSortBy.RANDOM, unwatchedOnly = true, ratedOnly = true))
+				// Algo al azar: cualquier cosa sin ver de la biblioteca, distinta cada vez
+				rows.add(helper.loadForYou("Algo al azar", ItemSortBy.RANDOM, unwatchedOnly = true, ratedOnly = true))
 				rows.add(helper.loadForYou("Lo último en tu biblioteca", ItemSortBy.DATE_CREATED, unwatchedOnly = false))
 			}
 			if (!HomeKind.listTab && currentUser.policy?.enableLiveTvAccess == true && HomeSectionType.LIVE_TV in homesections) {

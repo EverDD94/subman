@@ -120,6 +120,7 @@ main{margin-left:var(--rail);min-height:100vh;position:relative}
 .card .pic .fallback{position:absolute;inset:0;display:flex;align-items:flex-end;padding:14px;font:800 20px/1.1 var(--font);background:linear-gradient(135deg,#25304f,#161a22)}
 .card:hover .pic,.card:focus-visible .pic{box-shadow:0 0 0 3px var(--ink);transform:translateY(-2px)}
 .card:focus-visible{outline:none}
+.card.more .pic{display:grid;place-items:center;font:800 22px var(--font);background:linear-gradient(135deg,#25304f,#161a22)}
 .card .bar{position:absolute;left:10px;right:10px;bottom:9px;height:4px;border-radius:4px;background:rgba(255,255,255,.3);overflow:hidden}
 .card .bar i{display:block;height:100%;background:var(--accent)}
 .card .seen{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:50%;background:rgba(11,13,18,.7);display:grid;place-items:center}
@@ -540,11 +541,12 @@ function card(it, kind = "wide") {
       ${it.efSuggestion && !it.efSuggestion.have && !it.efSuggestion.asked ? `<div class="badge">${ADMIN ? "Descargar" : "Pedir"}</div>` : ""}</div>
     ${kind === "person" ? `<b>${esc(it.Name)}</b>` : `<b>${esc(title)}</b><span>${esc(sub)}</span>`}</button>`;
 }
-function rowHtml(title, items, kind = "wide", extra = "") {
+// more: a dónde lleva «Ver más» al final de la fila (la cuadrícula con todo lo de ese género)
+function rowHtml(title, items, kind = "wide", extra = "", more = "") {
   if (!items || !items.length) return "";
   return `<section class="row"><h2>${esc(title)}${extra ? ` <small>${esc(extra)}</small>` : ""}</h2><div class="strip">
     <button class="nav l" type="button" aria-label="Anteriores">${ico("left")}</button>
-    <div class="track">${items.map(it => card(it, kind)).join("")}</div>
+    <div class="track">${items.map(it => card(it, kind)).join("")}${more ? `<a class="card ${kind} more" href="${esc(more)}"><div class="pic">Ver más ›</div></a>` : ""}</div>
     <button class="nav r" type="button" aria-label="Siguientes">${ico("right")}</button></div></section>`;
 }
 function wireCards(root, onFocus) {
@@ -640,7 +642,7 @@ async function route() {
   store.clear();
   try {
     const page = {"": pageHome, buscar: pageSearch, peliculas: () => pageLibrary("movies"), series: () => pageLibrary("series"),
-      lib: () => pageLibrary("lib", parts[1]), clas: () => pageLibrary("clas", parts[1]), ficha: () => pageDetails(parts[1], q), persona: () => pagePerson(parts[1]),
+      lib: () => pageLibrary("lib", parts[1]), clas: () => pageLibrary("clas", parts[1]), genero: () => pageGenre(main, () => seq === routeSeq, q), ficha: () => pageDetails(parts[1], q), persona: () => pagePerson(parts[1]),
       peticiones: pageRequests, youtube: pageYouTube, perfil: pageProfile}[parts[0]] || pageHome;
     await page(main, () => seq === routeSeq);
   } catch (e) {
@@ -659,22 +661,36 @@ async function homeRows() {
     jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated"}).catch(() => null),
     // Favoritos: lo marcado con ♥ (también capítulos) y hasta 100, para que no se quede nada fuera
     jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated", IsFavorite: true, IncludeItemTypes: "Series,Movie,Episode", Limit: 100}).catch(() => null),
-    jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: "Movie,Episode", IsPlayed: true, SortBy: "DatePlayed", SortOrder: "Descending", Limit: 80, Fields: "Genres", EnableTotalRecordCount: false}).catch(() => null),
+    jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: "Movie,Episode", IsPlayed: true, SortBy: "DatePlayed", SortOrder: "Descending", Limit: 200, Fields: "Genres", EnableTotalRecordCount: false}).catch(() => null),
     // los últimos capítulos que tocaste (vistos o a medias), para saber por dónde vas en cada serie de Favoritos
     jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: "Episode", SortBy: "DatePlayed", SortOrder: "Descending", Limit: 300, EnableImages: false, EnableTotalRecordCount: false}).catch(() => null),
     // Pendientes: lo marcado «Para ver luego» que aún no has visto
     jf(`/Users/${U()}/Items`, {...forYou, SortBy: "DateCreated", Filters: "Likes", IsPlayed: false, Limit: 100}).catch(() => null)]);
-  // Recomendado: de los géneros de lo que más ves, bien valorado y al azar, para que cambie cada vez
+  // Recomendado para ti: un perfil de tus gustos (lo que viste, con más peso lo que acabaste y lo marcado con ♥)
+  // puntúa una muestra amplia de lo que no has visto; lo de géneros que nunca ves baja mucho (p. ej. anime si no ves
+  // anime). Igual que en el Roku y Google TV. Sin historial, al azar entre lo valorado.
   const p = {...forYou, IsPlayed: false, SortBy: "Random", MinCommunityRating: 0.1};
-  const genres = await favouriteGenres((played || {}).Items || []);
-  if (genres.length) { p.Genres = genres.join("|"); p.MinCommunityRating = 6; }
   const skip = await courseIds();
   if (skip.length) p.ExcludeItemIds = skip.join(",");
-  const rec = await jf(`/Users/${U()}/Items`, p).catch(() => null);
+  const taste = await tasteProfile((played || {}).Items || [], (mine || {}).Items || []);
+  let rec = null;
+  if (taste.top.length) {
+    const pool = await jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: "Series,Movie", IsPlayed: false, SortBy: "Random", Limit: 300, MinCommunityRating: 0.1,
+      Genres: taste.top.join("|"), ExcludeItemIds: skip.join(",") || undefined, Fields: "Genres,CommunityRating", EnableImages: false, EnableTotalRecordCount: false}).catch(() => null);
+    const ids = pickForYou((pool && pool.Items) || [], taste.weights, 30);
+    if (ids.length) {
+      const r = await jf(`/Users/${U()}/Items`, {Ids: ids.join(","), ...common}).catch(() => null);
+      const byId = {}; ((r && r.Items) || []).forEach(x => byId[x.Id] = x);
+      rec = {Items: ids.map(id => byId[id]).filter(Boolean)};
+    }
+  }
+  if (!rec) rec = await jf(`/Users/${U()}/Items`, p).catch(() => null);
+  // Algo al azar: cualquier cosa sin ver de la biblioteca, distinta cada vez
+  const rnd = await jf(`/Users/${U()}/Items`, p).catch(() => null);
   const L = x => (x && x.Items) || [];
   const favs = await favoritesPerSeries(L(mine), [...L(resume), ...L(recentEp)]);
   const cont = await continueRow(L(resume), L(recentEp), L(next));
-  return [["Continuar viendo", cont], ["Recomendado para ti", L(rec)],
+  return [["Continuar viendo", cont], ["Recomendado para ti", L(rec)], ["Algo al azar", L(rnd)],
           ["Lo último en tu biblioteca", L(latest)], [TAB_NAMES.fav, favs, "fav"], [TAB_NAMES.later, L(later), "later"]].filter(r => r[1].length);
 }
 // Favoritos: una sola tarjeta por serie, con el último capítulo que viste de ella (si no has visto ninguno, la serie
@@ -746,18 +762,39 @@ async function continueRow(resume, recentEp, next) {
   }
   return out.sort((a, b) => b.d.localeCompare(a.d)).map(x => x.it);
 }
-async function favouriteGenres(played) {
-  const counts = {}, perSeries = {};
+// Tus gustos: cuánto pesa cada género en lo que ves. Una película vista cuenta 2; cada serie, tantas veces como
+// capítulos viste (hasta 6); lo marcado con ♥ suma 4.
+async function tasteProfile(played, favs) {
+  const counts = {}, names = {}, perSeries = {};
+  const add = (gs, n) => (gs || []).forEach(g => { const k = g.toLowerCase().trim(); counts[k] = (counts[k] || 0) + n; names[k] = g; });
   played.forEach(it => {
-    if (it.Type === "Movie") (it.Genres || []).forEach(g => counts[g] = (counts[g] || 0) + 1);
+    if (it.Type === "Movie") add(it.Genres, 2);
     else if (it.SeriesId) perSeries[it.SeriesId] = (perSeries[it.SeriesId] || 0) + 1;
   });
+  favs.forEach(it => { if (it.Type === "Movie" || it.Type === "Series") add(it.Genres, 4); });
   const ids = Object.keys(perSeries);
   if (ids.length) {
-    const s = await jf(`/Users/${U()}/Items`, {Ids: ids.join(","), Fields: "Genres"}).catch(() => null);
-    ((s && s.Items) || []).forEach(x => (x.Genres || []).forEach(g => counts[g] = (counts[g] || 0) + Math.min(5, perSeries[x.Id] || 1)));
+    const s = await jf(`/Users/${U()}/Items`, {Ids: ids.join(","), Fields: "Genres", EnableImages: false}).catch(() => null);
+    ((s && s.Items) || []).forEach(x => add(x.Genres, Math.min(6, perSeries[x.Id] || 1)));
   }
-  return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const weights = {};
+  Object.entries(counts).forEach(([k, n]) => weights[k] = n / total);
+  return {weights, top: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => names[x[0]])};
+}
+// Puntúa cada candidato: lo que pesan en tus gustos sus géneros, menos un castigo por cada género que nunca ves,
+// un poco por la nota, y algo de azar para que la fila cambie
+function pickForYou(cands, weights, n) {
+  return cands.map(it => {
+    const gs = it.Genres || [];
+    if (!gs.length) return null;
+    const ws = gs.map(g => weights[g.toLowerCase().trim()] || 0);
+    const alien = ws.filter(w => w < 0.01).length;
+    let score = ws.reduce((a, b) => a + b, 0) * (1 - 0.7 * alien / gs.length);
+    score += 0.02 * ((it.CommunityRating ?? 6) - 6);
+    score *= 0.85 + Math.random() * 0.3;
+    return score > 0 ? [it.Id, score] : null;
+  }).filter(Boolean).sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
 }
 let courseCache = null;
 async function courseIds() {  // los cursos (Academy, Cursos) se ven a propósito: nunca se recomiendan
@@ -878,10 +915,10 @@ async function pageLibrary(kind, id, ) {
   if (kind === "clas" && id === "all") {
     // ¿Qué te apetece?: una petición pequeña por clasificación (40 al azar), en paralelo
     const got = await Promise.all(MOODS.map(([k, n, gs]) => jf(`/Users/${U()}/Items`, {Recursive: true, IncludeItemTypes: types, Genres: gs.join("|"),
-      SortBy: "Random", Limit: 40, Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false}).then(r => [`${n} (${MOOD_GENRE[k]})`, r.Items || []]).catch(() => [n, []])));
+      SortBy: "Random", Limit: 40, Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: false}).then(r => [`${n} (${MOOD_GENRE[k]})`, r.Items || [], gs.join("|")]).catch(() => [n, []])));
     const moodRows = got.filter(r => r[1].length);
     if (!moodRows.length) { main.innerHTML = `${kindNav}<div class="page"><h1>${esc(title)}</h1><p class="empty">Aún no hay nada aquí.</p></div>`; return; }
-    main.innerHTML = `${kindNav}<section class="hero" id="hero"></section><div class="rows" id="rows">${moodRows.map(([t, its]) => rowHtml(t, its, "wide")).join("")}</div>`;
+    main.innerHTML = `${kindNav}<section class="hero" id="hero"></section><div class="rows" id="rows">${moodRows.map(([t, its, gs]) => rowHtml(t, its, "wide", "", genreLink(t, gs, types))).join("")}</div>`;
     paintHero($("#hero"), moodRows[0][1][0]);
     wireCards($("#rows"), it => paintHero($("#hero"), it));
     return;
@@ -902,12 +939,45 @@ async function pageLibrary(kind, id, ) {
   const big = items.length > 12 && rows.length > 1;
   main.innerHTML = `${kindNav}<section class="hero" id="hero"></section><div class="rows" id="rows">
     ${rowHtml(kind === "clas" ? title : `${title} · Recién añadidas`, recent.Items || [])}
-    ${big ? rows.map(([g, its]) => rowHtml(g, its, "wide", its.length)).join("") : `<section class="row"><h2>${esc(title)} <small>${items.length}</small></h2></section><div class="grid">${items.map(it => card(it, "poster")).join("")}</div>`}
+    ${big ? rows.map(([g, its]) => rowHtml(g, its, "wide", its.length, g === "Otros" ? "" : genreLink(g, g, types, parent))).join("") : `<section class="row"><h2>${esc(title)} <small>${items.length}</small></h2></section><div class="grid">${items.map(it => card(it, "poster")).join("")}</div>`}
   </div>`;
   const onFocus = it => paintHero($("#hero"), it);
   paintHero($("#hero"), (recent.Items || [])[0] || items[0]);
   wireCards($("#rows"), onFocus);
   $("#rows").querySelectorAll(".grid .card").forEach(c => { const it = store.get(c.dataset.k); c.onclick = () => openItem(it); c.onmouseenter = () => onFocus(it); });
+}
+
+// «Ver más»: todo lo de un género en cuadrícula, cargando más al bajar
+function genreLink(title, genres, types, parent) {
+  const q = new URLSearchParams({n: title, g: genres, t: types || "Movie,Series"});
+  if (parent) q.set("p", parent);
+  return `#/genero?${q}`;
+}
+async function pageGenre(main, alive, q) {
+  setStage("");
+  const title = q.get("n") || "Género", PAGE = 60;
+  const base = {Recursive: true, IncludeItemTypes: q.get("t") || "Movie,Series", Genres: q.get("g") || undefined, ParentId: q.get("p") || undefined,
+    SortBy: "PremiereDate,SortName", SortOrder: "Descending", Fields: FIELDS, ImageTypeLimit: 1, EnableTotalRecordCount: true, Limit: PAGE};
+  main.innerHTML = `<div class="page"><h1>${esc(title)}</h1><p class="sub" id="gcount">Cargando…</p></div><div class="grid" id="ggrid"></div><div id="gmore" style="height:1px"></div>`;
+  let loaded = 0, total = -1, busy = false;
+  const more = async () => {
+    if (busy || (total >= 0 && loaded >= total) || !alive()) return;
+    busy = true;
+    const r = await jf(`/Users/${U()}/Items`, {...base, StartIndex: loaded}).catch(() => null);
+    busy = false;
+    if (!alive()) return;
+    const its = (r && r.Items) || [];
+    total = r ? (its.length ? r.TotalRecordCount : loaded) : loaded;
+    loaded += its.length;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = its.map(it => card(it, "poster")).join("");
+    tmp.querySelectorAll(".card").forEach(c => { const it = store.get(c.dataset.k); c.onclick = () => openItem(it); $("#ggrid").appendChild(c); });
+    $("#gcount").textContent = total ? `${total} títulos · de lo más nuevo a lo más antiguo` : "No hay nada de este género todavía.";
+    // si aún no llena la pantalla, sigue cargando
+    if (its.length && $("#gmore").getBoundingClientRect().top < innerHeight + 600) more();
+  };
+  new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, {rootMargin: "600px"}).observe($("#gmore"));
+  await more();
 }
 
 // ---------- Buscar ----------

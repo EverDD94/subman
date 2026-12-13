@@ -9,6 +9,7 @@
     </MaskGroup>
     <Label id="name" translation="[20, 186]" width="400" height="44" vertAlign="bottom" color="0xFFFFFFFF" />
     <Rectangle id="progress" translation="[20, 234]" width="0" height="5" color="0x3D63E0FF" />
+    <Label id="more" width="440" height="248" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" visible="false" text="Ver más  ›" />
     <Poster id="ring" uri="pkg:/images/everflix/focus-ring.9.png" width="440" height="248" visible="false" />
   </children>
   <interface>

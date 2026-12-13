@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.ui.everflix
 
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.compose.animation.Crossfade
@@ -10,6 +11,7 @@ import org.jellyfin.androidtv.ui.composable.AsyncImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -39,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -190,6 +197,7 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 	}
 	// ¿Qué te apetece?: una petición pequeña por clasificación (40 al azar); cada fila aparece al llegar
 	var moodRows by remember { mutableStateOf<List<Pair<String, List<BaseItemDto>>>>(emptyList()) }
+	val moodGenres = remember { mutableMapOf<String, Set<String>>() }
 	LaunchedEffect(mood?.first, moodKind) {
 		if (mood?.first != ALL_MOODS) return@LaunchedEffect
 		moodRows = emptyList()
@@ -214,6 +222,7 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 			}.orEmpty()
 			if (got.isNotEmpty()) {
 				moodRows = moodRows + ("$name (${EVERFLIX_MOOD_GENRE[key]})" to got)
+				moodGenres["$name (${EVERFLIX_MOOD_GENRE[key]})"] = genres
 				if (first) {
 					first = false
 					items = got
@@ -221,6 +230,17 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 				}
 			}
 		}
+	}
+	// «Ver más»: la cuadrícula con todo lo de un género (título, géneros de Jellyfin, tipos)
+	var grid by remember { mutableStateOf<Triple<String, Set<String>, Set<BaseItemKind>>?>(null) }
+	// al cerrar la cuadrícula, el foco vuelve a la tarjeta «Ver más» de la que saliste
+	var gridFrom by remember { mutableStateOf<String?>(null) }
+	val moreFocus = remember { FocusRequester() }
+	LaunchedEffect(grid) { if (grid == null && gridFrom != null) runCatching { moreFocus.requestFocus() } }
+	val moodKinds = when (moodKind) {
+		"tv" -> setOf(BaseItemKind.SERIES)
+		"movie" -> setOf(BaseItemKind.MOVIE)
+		else -> kinds
 	}
 	val rows = remember(shown, moodRows) {
 		if (mood?.first == ALL_MOODS) moodRows else genreRows(shown, if (mood != null) "Mezcla" else "Recién añadidas")
@@ -275,12 +295,166 @@ private fun LibraryScreen(library: BaseItemDto?, allShows: Boolean, mood: Triple
 										onClick = { navigationRepository.navigate(Destinations.itemDetails(item.id)) },
 									)
 								}
+								// Al final de cada fila de género, «Ver más» abre la cuadrícula con todo
+								val more = when {
+									mood?.first == ALL_MOODS -> moodGenres[name]
+									rowIndex == 0 || name == "Más títulos" -> null
+									else -> genresOfRow(name, rowItems)
+								}
+								if (!more.isNullOrEmpty()) item(key = "ver-mas") {
+									MoreCard(
+										modifier = if (name == gridFrom) Modifier.focusRequester(moreFocus) else Modifier,
+										onClick = { gridFrom = name; grid = Triple(name, more, if (mood != null) moodKinds else kinds) },
+									)
+								}
 							}
 						}
 					}
 				}
 			}
 		}
+
+		grid?.let { (gridTitle, genres, types) ->
+			GenreGrid(api, gridTitle, genres, types, library?.id, onClose = { grid = null }) {
+				navigationRepository.navigate(Destinations.itemDetails(it.id))
+			}
+		}
+	}
+}
+
+/** Los nombres de género tal como los escribe Jellyfin que caen en esta fila (para pedírselos luego). */
+private fun genresOfRow(rowName: String, items: List<BaseItemDto>): Set<String> {
+	val wanted = GENRE_ROWS.firstOrNull { it.first == rowName }?.second.orEmpty().toSet()
+	return items.flatMap { it.genres.orEmpty() }.filter { it.lowercase().trim() in wanted }.toSet()
+}
+
+@Composable
+private fun MoreCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
+	val interaction = remember { MutableInteractionSource() }
+	val isFocused by interaction.collectIsFocusedAsState()
+	val scale by animateFloatAsState(if (isFocused) 1.08f else 1f, label = "moreScale")
+	Box(
+		modifier = modifier
+			.width(220.dp)
+			.aspectRatio(16f / 9f)
+			.scale(scale)
+			.clip(RoundedCornerShape(8.dp))
+			.then(if (isFocused) Modifier.border(3.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+			.background(Color(0xFF161A22))
+			.clickable(interactionSource = interaction, indication = null, onClick = onClick),
+		contentAlignment = Alignment.Center,
+	) {
+		Text("Ver más  ›", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.W800)
+	}
+}
+
+private const val GRID_PAGE = 60
+
+/** «Ver más»: todo lo de un género en cuadrícula (hacia los lados y hacia abajo); carga más al acercarte al final. */
+@Composable
+private fun GenreGrid(
+	api: ApiClient,
+	title: String,
+	genres: Set<String>,
+	types: Set<BaseItemKind>,
+	parentId: java.util.UUID?,
+	onClose: () -> Unit,
+	onOpen: (BaseItemDto) -> Unit,
+) {
+	BackHandler(onBack = onClose)
+	var items by remember(title) { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+	var total by remember(title) { mutableIntStateOf(-1) }
+	var loading by remember(title) { mutableStateOf(false) }
+	val state = rememberLazyGridState()
+	val first = remember { FocusRequester() }
+	val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= items.size - 18 } }
+
+	LaunchedEffect(title, nearEnd, loading) {
+		if (loading || !nearEnd || (total >= 0 && items.size >= total)) return@LaunchedEffect
+		loading = true
+		val page = withContext(Dispatchers.IO) {
+			runCatching {
+				api.itemsApi.getItems(
+					parentId = parentId,
+					recursive = true,
+					includeItemTypes = types,
+					genres = genres,
+					sortBy = setOf(ItemSortBy.PREMIERE_DATE, ItemSortBy.SORT_NAME),
+					sortOrder = setOf(SortOrder.DESCENDING),
+					fields = ItemRepository.browseFields,
+					startIndex = items.size,
+					limit = GRID_PAGE,
+				).content
+			}.onFailure { Timber.w(it, "Failed to load genre grid") }.getOrNull()
+		}
+		if (page == null) { total = items.size } else {
+			val wasEmpty = items.isEmpty()
+			items = items + page.items
+			total = if (page.items.isEmpty()) items.size else page.totalRecordCount
+			if (wasEmpty && items.isNotEmpty()) { delay(50); runCatching { first.requestFocus() } }
+		}
+		loading = false
+	}
+
+	// el foco no sale de la cuadrícula hacia las filas que quedan debajo
+	Column(
+		Modifier.fillMaxSize().background(Color(0xFF0B0D12))
+			.focusProperties { onExit = { cancelFocusChange() } }
+			.focusGroup()
+			.padding(start = 48.dp, top = 28.dp, end = 32.dp)
+	) {
+		Text(title, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.W800)
+		Text(
+			if (total < 0) "Cargando…" else if (total == 0) "No hay nada de este género todavía." else "$total títulos · de lo más nuevo a lo más antiguo",
+			color = Color(0xFF9AA0AD),
+			fontSize = 14.sp,
+			modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+		)
+		LazyVerticalGrid(
+			columns = GridCells.Fixed(7),
+			state = state,
+			horizontalArrangement = Arrangement.spacedBy(18.dp),
+			verticalArrangement = Arrangement.spacedBy(18.dp),
+			contentPadding = PaddingValues(top = 8.dp, bottom = 80.dp, end = 16.dp),
+			modifier = Modifier.fillMaxSize(),
+		) {
+			items(items.size, key = { items[it].id }) { index ->
+				val item = items[index]
+				PosterCard(api, item, if (index == 0) Modifier.focusRequester(first) else Modifier) { onOpen(item) }
+			}
+		}
+	}
+}
+
+@Composable
+private fun PosterCard(api: ApiClient, item: BaseItemDto, modifier: Modifier, onClick: () -> Unit) {
+	val interaction = remember { MutableInteractionSource() }
+	val isFocused by interaction.collectIsFocusedAsState()
+	val scale by animateFloatAsState(if (isFocused) 1.06f else 1f, label = "posterScale")
+	Column(modifier.scale(scale).clickable(interactionSource = interaction, indication = null, onClick = onClick)) {
+		Box(
+			Modifier
+				.fillMaxWidth()
+				.aspectRatio(2f / 3f)
+				.clip(RoundedCornerShape(8.dp))
+				.then(if (isFocused) Modifier.border(3.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+				.background(Color(0xFF161A22)),
+		) {
+			AsyncImage(
+				url = api.imageApi.getItemImageUrl(itemId = item.id, imageType = ImageType.PRIMARY, maxWidth = 300),
+				scaleType = ImageView.ScaleType.CENTER_CROP,
+				modifier = Modifier.fillMaxSize(),
+			)
+		}
+		Text(
+			item.name.orEmpty(),
+			color = Color.White.copy(alpha = if (isFocused) 1f else 0.75f),
+			fontSize = 12.sp,
+			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
+			modifier = Modifier.padding(top = 6.dp),
+		)
+		item.productionYear?.let { Text(it.toString(), color = Color(0xFF9AA0AD), fontSize = 11.sp) }
 	}
 }
 

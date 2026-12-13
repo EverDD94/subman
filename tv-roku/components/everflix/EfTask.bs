@@ -113,25 +113,42 @@ function loadHome() as object
         [`Users/${efUid()}/Items`, later]
     ])
 
-    ' Picks from your library by what you watch most; with no history, a slice that moves on each day
+    ' Recomendado para ti: un perfil de tus gustos (lo que viste, con más peso lo que acabaste y lo marcado con ♥)
+    ' puntúa una muestra amplia de lo que no has visto; lo de géneros que nunca ves baja mucho (p. ej. anime si no
+    ' ves anime). Sin historial, al azar entre lo valorado.
+    taste = tasteProfile(listOf(got[4]), listOf(got[3]))
+    skip = courseIds()
     p = {}
     p.Append(forYou)
     p.IsPlayed = false
-    ' Al azar entre lo bien valorado de tus géneros: cambia cada vez que se carga
     p.SortBy = "Random"
     p.MinCommunityRating = 0.1
-    genres = favouriteGenres(listOf(got[4]))
-    if genres.count() > 0
-        p.Genres = genres.join("|")
-        p.MinCommunityRating = 6
-    end if
-
-    skip = courseIds()
     if skip.count() > 0 then p.ExcludeItemIds = skip.join(",")
+    pool = { Recursive: true, IncludeItemTypes: "Series,Movie", IsPlayed: false, SortBy: "Random", Limit: 300, MinCommunityRating: 0.1, Fields: "Genres,CommunityRating", EnableImages: false, EnableTotalRecordCount: false }
+    if skip.count() > 0 then pool.ExcludeItemIds = skip.join(",")
+    if taste.top.count() > 0 then pool.Genres = taste.top.join("|")
+    forYouItems = invalid
+    if taste.top.count() > 0
+        ids = pickForYou(listOf(ef.getJellyfin(`Users/${efUid()}/Items`, pool)), taste.weights, 30)
+        if ids.count() > 0
+            got2 = listOf(ef.getJellyfin(`Users/${efUid()}/Items`, { Ids: ids.join(","), Fields: ef.fields(), ImageTypeLimit: 1, EnableTotalRecordCount: false }))
+            byId = {}
+            for each it in got2
+                byId[it.Id] = it
+            end for
+            forYouItems = []
+            for each id in ids
+                if byId.DoesExist(id) then forYouItems.push(byId[id])
+            end for
+        end if
+    end if
+    if not isValid(forYouItems) then forYouItems = ef.getJellyfin(`Users/${efUid()}/Items`, p)
 
     rows = []
     addRow(rows, "Continuar viendo", continueRow(listOf(got[0]), listOf(got[5]), listOf(got[1])))
-    addRow(rows, "Recomendado para ti", ef.getJellyfin(`Users/${efUid()}/Items`, p))
+    addRow(rows, "Recomendado para ti", forYouItems)
+    ' Algo al azar: cualquier cosa de la biblioteca que no hayas visto, distinta cada vez
+    addRow(rows, "Algo al azar", ef.getJellyfin(`Users/${efUid()}/Items`, randomParams(forYou, skip)))
     addRow(rows, "Lo último en tu biblioteca", got[2])
     touched = []
     touched.Append(listOf(got[0]))
@@ -402,44 +419,103 @@ end function
 
 ' The genres of what you watched lately (movies, and the series of your episodes), most watched first
 function playedParams() as object
-    return { Recursive: true, IncludeItemTypes: "Movie,Episode", IsPlayed: true, SortBy: "DatePlayed", SortOrder: "Descending", Limit: 80, Fields: "Genres", EnableTotalRecordCount: false }
+    return { Recursive: true, IncludeItemTypes: "Movie,Episode", IsPlayed: true, SortBy: "DatePlayed", SortOrder: "Descending", Limit: 200, Fields: "Genres", EnableTotalRecordCount: false }
 end function
 
-function favouriteGenres(played as object) as object
+' Algo al azar: sin mirar géneros, solo lo que no has visto y tiene nota (así no salen cursos ni vídeos caseros)
+function randomParams(base as object, skip as object) as object
+    r = {}
+    r.Append(base)
+    r.IsPlayed = false
+    r.SortBy = "Random"
+    r.MinCommunityRating = 0.1
+    if skip.count() > 0 then r.ExcludeItemIds = skip.join(",")
+    return r
+end function
+
+' Tus gustos: cuánto pesa cada género en lo que ves. Una película vista cuenta 2; cada serie, tantas veces como
+' capítulos viste (hasta 6); lo marcado con ♥ suma 4. Devuelve los pesos (0..1, géneros en minúsculas) y los 6
+' géneros que más pesan (para pedir la muestra a Jellyfin).
+function tasteProfile(played as object, favs as object) as object
     counts = {}
+    names = {}
     perSeries = {}
     for each item in played
         if item.LookupCI("Type") = "Movie"
-            for each g in (item.LookupCI("Genres") ?? [])
-                counts[g] = (counts[g] ?? 0) + 1
-            end for
+            addGenres(counts, names, item.LookupCI("Genres"), 2)
         else if isValid(item.LookupCI("SeriesId"))
             perSeries[item.SeriesId] = (perSeries[item.SeriesId] ?? 0) + 1
         end if
+    end for
+    for each it in favs
+        t = it.LookupCI("Type") ?? ""
+        if t = "Movie" or t = "Series" then addGenres(counts, names, it.LookupCI("Genres"), 4)
     end for
     if perSeries.count() > 0
         ids = []
         for each id in perSeries
             ids.push(id)
         end for
-        for each series in listOf(ef.getJellyfin(`Users/${efUid()}/Items`, { Ids: ids.join(","), Fields: "Genres" }))
+        for each series in listOf(ef.getJellyfin(`Users/${efUid()}/Items`, { Ids: ids.join(","), Fields: "Genres", EnableImages: false }))
             n = perSeries.LookupCI(series.Id) ?? 1
-            if n > 5 then n = 5
-            for each g in (series.LookupCI("Genres") ?? [])
-                counts[g] = (counts[g] ?? 0) + n
-            end for
+            if n > 6 then n = 6
+            addGenres(counts, names, series.LookupCI("Genres"), n)
         end for
     end if
+    total = 0
     ranked = []
     for each g in counts
-        ranked.push({ name: g, n: counts[g] })
+        total += counts[g]
+        ranked.push({ name: names[g], n: counts[g] })
     end for
     ranked.SortBy("n", "r")
+    weights = {}
+    for each g in counts
+        weights[g] = counts[g] / total
+    end for
     top = []
     for each r in ranked
-        if top.count() < 3 then top.push(r.name)
+        if top.count() < 6 then top.push(r.name)
     end for
-    return top
+    return { weights: weights, top: top }
+end function
+
+sub addGenres(counts as object, names as object, genres as dynamic, n as integer)
+    if not isValid(genres) then return
+    for each g in genres
+        k = LCase(g.trim())
+        counts[k] = (counts[k] ?? 0) + n
+        names[k] = g
+    end for
+end sub
+
+' Puntúa cada candidato: lo que pesan en tus gustos sus géneros, menos un castigo por cada género que nunca ves,
+' un poco por la nota, y algo de azar para que la fila cambie. Devuelve los ids de los mejores.
+function pickForYou(cands as object, weights as object, n as integer) as object
+    scored = []
+    for each it in cands
+        gs = it.LookupCI("Genres") ?? []
+        if gs.count() > 0
+            like = 0.0
+            alien = 0
+            for each g in gs
+                w = weights[LCase(g.trim())] ?? 0
+                like += w
+                if w < 0.01 then alien++
+            end for
+            score = like * (1 - 0.7 * alien / gs.count())
+            rating = it.LookupCI("CommunityRating") ?? 6
+            score = score + 0.02 * (rating - 6)
+            score = score * (0.85 + Rnd(0) * 0.3)
+            if score > 0 then scored.push({ id: it.Id, s: score })
+        end if
+    end for
+    scored.SortBy("s", "r")
+    ids = []
+    for each x in scored
+        if ids.count() < n then ids.push(x.id)
+    end for
+    return ids
 end function
 
 function dayOfYearOf(date as object) as integer

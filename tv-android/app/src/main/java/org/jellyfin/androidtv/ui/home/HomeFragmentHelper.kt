@@ -95,6 +95,7 @@ class HomeFragmentHelper(
 		genres: Collection<String>? = null,
 		ratedOnly: Boolean = false,
 		minRating: Double? = null,
+		ids: Collection<java.util.UUID>? = null,
 	): HomeFragmentRow {
 		val query = GetItemsRequest(
 			recursive = true,
@@ -107,6 +108,7 @@ class HomeFragmentHelper(
 			filters = if (laterOnly) setOf(ItemFilter.LIKES) else null,
 			startIndex = startIndex,
 			genres = genres,
+			ids = ids,
 			// Courses and home videos have no rating: they never get recommended
 			minCommunityRating = minRating ?: if (ratedOnly) 0.1 else null,
 			sortBy = setOf(sortBy),
@@ -118,6 +120,72 @@ class HomeFragmentHelper(
 		)
 
 		return HomeFragmentBrowseRowDefRow(BrowseRowDef(title, query, 0, false, true, arrayOf(ChangeTriggerType.LibraryUpdated, ChangeTriggerType.FavoriteUpdate)))
+	}
+
+	/**
+	 * «Recomendado para ti»: un perfil de tus gustos (lo que viste, con más peso lo que acabaste y lo marcado con ♥)
+	 * puntúa una muestra amplia de lo que no has visto; lo de géneros que nunca ves baja mucho (p. ej. anime si no
+	 * ves anime). Igual que en el Roku y la web. Vacío si aún no hay historial.
+	 */
+	suspend fun forYouPicks(api: ApiClient, count: Int = 30): List<java.util.UUID> {
+		val played by api.itemsApi.getItems(
+			GetItemsRequest(
+				recursive = true,
+				includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.EPISODE),
+				isPlayed = true,
+				sortBy = setOf(ItemSortBy.DATE_PLAYED),
+				sortOrder = setOf(SortOrder.DESCENDING),
+				fields = setOf(ItemFields.GENRES),
+				limit = 200,
+				enableTotalRecordCount = false,
+			)
+		)
+		val favs by api.itemsApi.getItems(
+			GetItemsRequest(recursive = true, includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), isFavorite = true,
+				fields = setOf(ItemFields.GENRES), limit = 100, enableTotalRecordCount = false)
+		)
+		val counts = mutableMapOf<String, Int>()
+		val names = mutableMapOf<String, String>()
+		fun add(genres: List<String>?, n: Int) = genres.orEmpty().forEach { g ->
+			val k = g.lowercase().trim()
+			counts.merge(k, n, Int::plus)
+			names[k] = g
+		}
+		played.items.filter { it.type == BaseItemKind.MOVIE }.forEach { add(it.genres, 2) }
+		favs.items.forEach { add(it.genres, 4) }
+		val perSeries = played.items.filter { it.type == BaseItemKind.EPISODE }.mapNotNull { it.seriesId }.groupingBy { it }.eachCount()
+		if (perSeries.isNotEmpty()) {
+			val series by api.itemsApi.getItems(GetItemsRequest(ids = perSeries.keys, fields = setOf(ItemFields.GENRES)))
+			series.items.forEach { add(it.genres, minOf(perSeries[it.id] ?: 1, 6)) }
+		}
+		val total = counts.values.sum().toDouble()
+		if (total == 0.0) return emptyList()
+		val weights = counts.mapValues { it.value / total }
+		val top = counts.entries.sortedByDescending { it.value }.take(6).mapNotNull { names[it.key] }
+		val pool by api.itemsApi.getItems(
+			GetItemsRequest(
+				recursive = true,
+				includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+				isPlayed = false,
+				genres = top,
+				minCommunityRating = 0.1,
+				sortBy = setOf(ItemSortBy.RANDOM),
+				fields = setOf(ItemFields.GENRES),
+				enableImages = false,
+				limit = 300,
+				enableTotalRecordCount = false,
+			)
+		)
+		return pool.items.mapNotNull { item ->
+			val gs = item.genres.orEmpty()
+			if (gs.isEmpty()) return@mapNotNull null
+			val ws = gs.map { weights[it.lowercase().trim()] ?: 0.0 }
+			val alien = ws.count { it < 0.01 }
+			var score = ws.sum() * (1 - 0.7 * alien.toDouble() / gs.size)
+			score += 0.02 * ((item.communityRating ?: 6f) - 6f)
+			score *= 0.85 + Math.random() * 0.3
+			if (score > 0) item.id to score else null
+		}.sortedByDescending { it.second }.take(count).map { it.first }
 	}
 
 	/** The genres of what you watched lately (movies and the series of your episodes), most watched first. */

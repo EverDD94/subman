@@ -53,8 +53,15 @@ sub onContent()
     m.watched.visible = played and percent = 0
 end sub
 
+sub onRowFocus()
+    m.inRow = true ' solo las filas (RowList) avisan de rowFocusPercent; las cuadrículas no
+    onFocus()
+end sub
+
 sub onFocus()
-    f = m.top.focusPercent * m.top.rowFocusPercent
+    ' En una cuadrícula (Ver todo, Buscar) rowFocusPercent nunca llega y valdría 0: sin borde ni zoom
+    f = m.top.focusPercent
+    if m.inRow = true then f = f * m.top.rowFocusPercent
     s = 1 + 0.08 * f
     m.top.scale = [s, s]
     m.title.opacity = 0.75 + 0.25 * f

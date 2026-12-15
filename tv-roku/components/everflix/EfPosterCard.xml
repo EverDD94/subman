@@ -17,7 +17,7 @@
   <interface>
     <field id="itemContent" type="node" onChange="onContent" />
     <field id="focusPercent" type="float" onChange="onFocus" />
-    <field id="rowFocusPercent" type="float" onChange="onFocus" />
+    <field id="rowFocusPercent" type="float" onChange="onRowFocus" />
     <field id="itemHasFocus" type="boolean" onChange="onFocus" />
   </interface>
 </component>

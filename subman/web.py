@@ -2499,8 +2499,9 @@ class App:
             if src:
                 what = f"{len(src['ids'])} video(s) de {src.get('title') or src['channel']}"
                 dl.set(rid, source=json.dumps(src, ensure_ascii=False), file=src.get("file") or what)
-            dl.set(rid, state="pidiendo", detail=f"bajando {what}" if src or seen else f"pidiendo {what} al bot")
-            self.dl.update(message=f"{row['title']}: pidiendo al bot", last=time.time())
+            who = f"@{link[0]}" if link else "el bot"  # las series van a otros bots (p. ej. IrisFileStore510Bot), no a @phonofilmbot
+            dl.set(rid, state="pidiendo", detail=f"bajando {what}" if src or seen else f"pidiendo {what} a {who} (abre ese chat en Telegram)")
+            self.dl.update(message=f"{row['title']}: pidiendo a {who}", last=time.time())
             tmp = Path(d["tmp_dir"]) / str(rid)
 
             def note(**kw):  # el cliente de Telegram llama desde su hilo: conexión a la base aparte

@@ -394,12 +394,13 @@ class Telegram:
 
     async def _fetch(self, name, code, dest, progress, stop, on_manual, skip=lambda n, s: False,
                      on_file=lambda p, i: None, remind="", on_seen=lambda b, i: None, one=False):
-        bot = await self.client.get_entity(name)
-        last = await self.client.get_messages(bot, limit=1)
+        # sin esto, una conexión muerta dejaba la petición «pidiendo al bot» para siempre
+        bot = await asyncio.wait_for(self.client.get_entity(name), 60)
+        last = await asyncio.wait_for(self.client.get_messages(bot, limit=1), 60)
         last_id = last[0].id if last else 0
-        await self.client.send_message(bot, f"/start {code}")
+        await asyncio.wait_for(self.client.send_message(bot, f"/start {code}"), 60)
         log.info("Telegram: pedido %s a @%s", code, name)
-        progress("esperando al bot", 0, 0)
+        progress(f"esperando a @{name}", 0, 0)
         start = time.time()
         asked = chose = seen_file = False
         got: list[tuple[Path, dict]] = []

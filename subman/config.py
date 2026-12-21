@@ -26,6 +26,8 @@ DEFAULTS: dict = {
                   "gestdown": {"enabled": True},  # Addic7ed (series), sin cuenta
                   "subdivx": {"api_key": ""}},  # Subdivx vía SubX (subx-api.duckdns.org)
     "translate_fallback": True,  # último recurso: traducir con Gemini un subtítulo inglés que cuadre
+    # último recurso: crear el subtítulo escuchando el audio (Whisper) y traducirlo (Gemini). Sólo de noche.
+    "ai_subs": {"enabled": True, "night_start": 0, "night_end": 8, "model": "small", "models_dir": "/config/modelos"},
     "jellyfin": {"url": "", "api_key": ""},
     "tmdb": {"api_key": "", "language": "es-MX"},  # para identificar películas (duración y sagas)
     "gemini": {"api_key": ""},

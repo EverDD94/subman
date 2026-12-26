@@ -120,7 +120,7 @@ def bot_link(url: str) -> tuple[str, str] | None:
 
 def seasons(buttons: list[dict]) -> dict[int, dict]:
     """Botones de temporada -> {número: {bot, code, text}}. Los extras y canales no cuentan."""
-    out = {}
+    out, found = {}, {}
     for b in buttons:
         text = b.get("text") or ""
         m = _SEASON.search(text)
@@ -130,6 +130,13 @@ def seasons(buttons: list[dict]) -> dict[int, dict]:
         n = int(m.group(1))
         q = re.search(r"(\d{3,4})p", text)  # «SEASON 2 (720p x265)» / «SEASON 2 (1080p x265)»: la mejor
         rank = QUALITY.get(q.group(0).lower(), 5) if q else -1  # sin calidad: el bot la pregunta después
+        cand = {"bot": link[0], "code": link[1], "text": text, "rank": rank}
+        found.setdefault(n, []).append(cand)
         if n not in out or rank < out[n]["rank"]:
-            out[n] = {"bot": link[0], "code": link[1], "text": text, "rank": rank}
+            out[n] = cand
+    for n, best in out.items():  # otros bots de la misma temporada, por si el primero no contesta
+        best["alts"] = [(c["bot"], c["code"]) for c in sorted(found[n], key=lambda c: c["rank"])
+                        if c["bot"].lower() != best["bot"].lower()]
+        seen_bots = set()
+        best["alts"] = [a for a in best["alts"] if not (a[0].lower() in seen_bots or seen_bots.add(a[0].lower()))]
     return out

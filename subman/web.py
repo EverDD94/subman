@@ -2223,6 +2223,7 @@ class App:
         if not s:
             return f"Phono no tiene la temporada {row['season']}"
         dl.set(rid, file=s["text"])
+        row["_alts"] = s.get("alts") or []  # otros bots de esa temporada si el primero no contesta
         return (s["bot"], s["code"]), f"temporada {row['season']}"
 
     def _dl_channels(self, cfg: dict, dl, row: dict, db) -> dict | None:
@@ -2667,10 +2668,23 @@ class App:
                                              stop=lambda: self.dl["stop"] == rid,
                                              skip=skip, on_file=put_bg)
                 else:
-                    self._telegram(cfg).fetch(link[1], tmp, bot=link[0], progress=progress,
-                                              stop=lambda: self.dl["stop"] == rid, on_manual=manual,
-                                              skip=skip, on_file=put_bg, on_seen=seen_file, one=row["kind"] == "movie",
-                                              remind=label if d.get("remind", True) and not by_bot else "")
+                    from .telegram import BotSilent
+                    tried = []
+                    for bt, cd in [(link[0], link[1])] + list(row.get("_alts") or []):
+                        try:
+                            self._telegram(cfg).fetch(cd, tmp, bot=bt, progress=progress,
+                                                      stop=lambda: self.dl["stop"] == rid, on_manual=manual,
+                                                      skip=skip, on_file=put_bg, on_seen=seen_file, one=row["kind"] == "movie",
+                                                      remind=label if d.get("remind", True) and not by_bot else "")
+                            break
+                        except BotSilent as e:  # ese bot está mudo: se prueba el siguiente de Phono
+                            tried.append(f"@{bt}")
+                            log.warning("descargas: %s: %s", row["title"], e)
+                            nxt = len(tried) <= len(row.get("_alts") or [])
+                            dl.set(rid, detail=f"{tried[-1]} no contesta" + ("; pruebo con otro bot" if nxt else ""))
+                            if not nxt:
+                                raise ValueError(f"los bots no contestan ({', '.join(tried)}). Phono quizá cambió el enlace; "
+                                                 "se vuelve a pedir solo en unas horas") from e
             finally:
                 placing.shutdown(wait=True)  # lo ya bajado se coloca aunque el bot falle
             placed_all()

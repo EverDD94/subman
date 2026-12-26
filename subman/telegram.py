@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 BOT = "phonofilmbot"
 ASK_AFTER = 120         # si en 2 minutos no llega nada (ni el anuncio), se te avisa igual
 GIVE_UP = 12 * 3600     # cuánto se espera como mucho a que llegue el archivo
+SILENT = 240          # si el bot no contesta NADA en 4 minutos se vuelve a pedir una vez; si sigue mudo, se da por caído
 QUIET = 120             # tras el último archivo, cuánto se espera por si manda más (capítulos)
 PARALLEL = 8           # trozos que se piden a la vez (como tdl); uno solo va a 1-3 MB/s
 PIECE = 512 * 1024     # lo más que Telegram da por petición
@@ -103,6 +104,10 @@ def info(msg) -> dict:
     return {"tv": "can't be played on tv" not in text.lower(),
             "subs": re.findall(r"has (\w+) subtitles", text, re.I),
             "audio": re.findall(r"—\s*(\w+)\s*$", text, re.M)}
+
+
+class BotSilent(TimeoutError):
+    """El bot no contestó ni un mensaje (caído, código caducado o bloqueado)."""
 
 
 class Telegram:
@@ -403,6 +408,8 @@ class Telegram:
         progress(f"esperando a @{name}", 0, 0)
         start = time.time()
         asked = chose = seen_file = False
+        heard = False  # ¿el bot ha mandado algo, lo que sea?
+        resent = False
         got: list[tuple[Path, dict]] = []
         last_file = None
         while not stop():
@@ -411,6 +418,7 @@ class Telegram:
                 last_id = max(last_id, m.id)
                 if m.out:
                     continue
+                heard = True
                 kind = classify(m)
                 if kind == "ad" and not asked:
                     asked = True
@@ -446,7 +454,14 @@ class Telegram:
             now = time.time()
             if seen_file and (one or now - last_file > QUIET):
                 break
-            if not seen_file and not asked and now - start > ASK_AFTER:
+            if not heard and not seen_file:
+                if not resent and now - start > SILENT:  # a veces el primer /start se pierde
+                    resent = True
+                    log.info("Telegram: @%s no contesta; vuelvo a pedir %s", name, code)
+                    await asyncio.wait_for(self.client.send_message(bot, f"/start {code}"), 60)
+                elif resent and now - start > 2 * SILENT:
+                    raise BotSilent(f"@{name} no contesta (¿caído o código caducado?)")
+            if not seen_file and not asked and heard and now - start > ASK_AFTER:
                 asked = True
                 on_manual(name)
                 if remind:

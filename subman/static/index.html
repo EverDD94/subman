@@ -1491,6 +1491,11 @@ document.querySelectorAll("#filters button").forEach(b => b.onclick = () => {
 async function openItem(id) {
   const m = await api("/api/item?id=" + id);
   let html = `<h2 style="margin-top:0">${esc(m.label)}</h2><div class="path">${esc(m.path)}</div>`;
+  const cur = libItems.find(x => x.id === id) || {};
+  const have = Object.values(m.langs).some(r => r.path && r.status === "ok");
+  html += `<div class="row" style="margin-top:14px"><button class="btn" onclick="askSubs(${id},'one',${have})">${have ? "Buscar otros subtítulos" : "Pedir subtítulos"}</button>`
+    + (cur.kind === "episode" ? `<button class="btn sec" onclick="askSubs(${id},'season')">Toda la temporada</button><button class="btn sec" onclick="askSubs(${id},'series')">Toda la serie</button>` : "")
+    + `</div><p class="muted" id="askState">Lo que pidas aquí se busca antes que todo lo demás y te aviso al terminar.</p>`;
   const langs = Object.entries(m.langs);
   if (!langs.length) html += `<p class="muted">Todavía no se ha procesado.</p>`;
   for (const [lang, r] of langs) {
@@ -1513,7 +1518,33 @@ async function openItem(id) {
   html += `<div class="row" style="margin-top:10px"><button class="btn sec" onclick="act('retry',${id})">Volver a procesar</button></div>`;
   $("#dlgBody").innerHTML = html;
   dlg.showModal();
+  askShow(id);
 }
+const askText = r => r.state === "cola" ? "En cola: empieza enseguida." : r.state === "buscando" ? `Buscando subtítulos${r.total > 1 ? ` (${r.done} de ${r.total})` : ""}...` : r.message;
+async function askShow(id) {
+  const s = await api("/api/subs?id=" + id), el = $("#askState");
+  if (!el || !dlg.open || !s.request) return;
+  el.textContent = askText(s.request);
+  if (s.request.state === "cola" || s.request.state === "buscando") setTimeout(() => { if ($("#askState") === el) askShow(id); }, 4000);
+}
+async function askSubs(id, scope, renew = false) {
+  const r = await api("/api/subs/ask", {id, scope, renew});
+  if (r.ok === false) return toast(r.error);
+  toast("Pedido: va primero. Te aviso cuando esté.");
+  askShow(id); askWatch();
+}
+let askTimer = null;
+const askOpen = new Set();
+async function askWatch() {  // avisa en pantalla cuando termina algo que se estaba buscando
+  clearTimeout(askTimer);
+  const s = await api("/api/subs/recent").catch(() => null);
+  for (const r of (s && s.items) || []) {
+    if (r.state === "cola" || r.state === "buscando") askOpen.add(r.id);
+    else if (askOpen.delete(r.id) && r.message) toast(r.message);
+  }
+  if (askOpen.size) askTimer = setTimeout(askWatch, 5000);
+}
+if (!FRIEND) askWatch();
 async function act(what, id, lang) {
   if (what === "reject" && !(await askOk("El subtítulo se mueve a la papelera y se busca otro.", "Rechazar"))) return;
   const r = await api("/api/" + what, {id, lang});

@@ -148,8 +148,18 @@ def start(get_cfg) -> None:
              "pausa si alguien ve algo en Jellyfin" if pause_when_watching() else "sin pausa por Jellyfin")
 
 
+_local = threading.local()
+
+
+def urgent() -> None:
+    """El trabajo de este hilo (lo que pediste a mano) no se frena ni se congela."""
+    _local.urgent = True
+
+
 def child(proc) -> None:
     """Apunta un proceso hijo (ffmpeg…) para poder congelarlo."""
+    if getattr(_local, "urgent", False):
+        return
     with _lock:
         _children.add(proc.pid)
     if _frozen:
@@ -177,7 +187,7 @@ def reason() -> str:
 
 def wait() -> None:
     """Punto de espera para el trabajo pesado: no sigue mientras haya que frenar."""
-    if not _started:
+    if not _started or getattr(_local, "urgent", False):
         return
     while _playing or _over:
         time.sleep(1)

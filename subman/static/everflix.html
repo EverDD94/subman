@@ -1113,6 +1113,7 @@ async function pageDetails(id, q) {
   setStage(backdropOf(item));
   await loadEpisodes();
   paintDetails();
+  loadSubReq();
   if (q.get("play") === "1") playTarget().then(t => t && go(`#/ver/${t.Id}`));
 }
 async function loadEpisodes() {
@@ -1170,6 +1171,7 @@ function paintDetails() {
       ${det.rateRef ? `<button class="tile ${rateText !== "Calificar" ? "sel" : ""}" data-k="rate" data-h="Califica para mejorar tus recomendaciones">${ico("star")}${esc(rateText)}</button>` : ""}
       ${det.rateRef ? `<button class="tile ${det.following ? "sel" : ""}" data-k="follow" data-h="${det.following ? "Siguiendo: lo nuevo se baja solo · pulsa para dejar de seguir" : it.Type === "Series" ? "Bajar solos los capítulos y temporadas nuevas" : "Bajar sola la próxima parte de la saga"}">${ico(det.following ? "check" : "plus")}${det.following ? "Siguiendo" : "Seguir"}</button>` : ""}
       ${det.rateRef && it.Type === "Series" ? `<button class="tile" data-k="more" data-h="Vuelve a buscar la serie y baja sólo los capítulos que te faltan">${ico("plus")}Buscar capítulos nuevos</button>` : ""}
+      <button class="tile" data-k="subs" data-h="${esc(subsHint())}">${ico("globe")}${esc(subsLabel())}</button>
       ${langText ? `<button class="tile" data-k="langs" data-h="Audio y subtítulos · ${esc(langText)}">${ico("globe")}Idioma</button>` : ""}
     </div><div class="hint" id="hint">${langText ? "Audio y subtítulos · " + esc(langText) : ""}</div>`;
   el.querySelectorAll(".tile").forEach(b => {
@@ -1223,6 +1225,7 @@ async function detailAction(k, target) {
     const r = await vt("/api/pedir/ask", {item: det.rateRef});
     return toast(r.ok ? "Buscando: lo que falte se descargará solo" : r.error || "No se pudo pedir");
   }
+  if (k === "subs") return askSubs(target);
   if (k === "langs") {
     const L = det.langs, opts = [];
     if (L.audios.length) { opts.push(["#", "AUDIO"]); L.audios.forEach(c => opts.push(["a:" + c, langName(c), c === L.audio])); }
@@ -1233,6 +1236,45 @@ async function detailAction(k, target) {
     if (v.startsWith("a:")) p.audio = v.slice(2); else p.sub = v.slice(2);
     setLangPref(langKey(det.item), p); paintDetails();
   }
+}
+// «Pedir subtítulos»: va antes que la búsqueda general y avisa al terminar
+function subsBusy() { const r = det.subs && det.subs.request; return r && (r.state === "cola" || r.state === "buscando") ? r : null; }
+function subsLabel() {
+  const r = subsBusy();
+  if (r) return r.total > 1 ? `Buscando subtítulos ${r.done}/${r.total}` : "Buscando subtítulos…";
+  return det.subs && det.subs.renew ? "Buscar otros subtítulos" : "Pedir subtítulos";
+}
+function subsHint() {
+  const r = det.subs && det.subs.request;
+  return (r && r.message) || "Se buscan antes que todo lo demás y te aviso cuando estén";
+}
+function subsItem() { return det.item.Type === "Series" ? (det.nextUp || det.episodes[0]) : det.item; }
+async function loadSubReq() {
+  const d = det, it = subsItem();
+  if (!it) return;
+  const was = subsBusy();
+  const r = await vt("/api/pedir/subs?item=" + encodeURIComponent((was && d.subsFor) || it.Id));
+  if (det !== d || !$("#det")) return;
+  if (r.ok) det.subs = r;
+  if (was && !subsBusy() && r.request && r.request.message) toast(r.request.message);
+  if (was || subsBusy()) paintDetails();
+  else if (r.renew) paintDetails();
+  if (subsBusy()) { clearTimeout(d.subsTimer); d.subsTimer = setTimeout(() => { if (det === d) loadSubReq(); }, 5000); }
+}
+async function askSubs(target) {
+  let item = det.item, renew = false;
+  if (item.Type === "Series") {
+    const v = await choose("Pedir subtítulos", "Lo que pidas se busca primero.", [
+      ...(target ? [["ep", `Este capítulo (${epCode(target)})`]] : []), ...(det.seasonId ? [["season", "Toda la temporada"]] : []), ["all", "Toda la serie"]]);
+    if (v === null) return;
+    if (v === "ep") item = target; else if (v === "season") item = {Id: det.seasonId};
+  } else renew = !!(det.subs && det.subs.renew);
+  const r = await vt("/api/pedir/subs", {item: item.Id, renew});
+  if (!r.ok) return toast(r.error || "No se pudo pedir");
+  toast("Pedido: va primero. Te aviso cuando estén.");
+  det.subsFor = item.Id;
+  det.subs = {...(det.subs || {}), request: {state: "cola", total: r.total, done: 0}};
+  paintDetails(); loadSubReq();
 }
 // menú de opciones (como los desplegables de la tele)
 function choose(title, sub, opts, current) {

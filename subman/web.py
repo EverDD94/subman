@@ -26,7 +26,7 @@ from pathlib import Path
 import requests
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, auth, youtube, efweb, jfadmin, autoid, bot, channels, chsearch, config, convert, diagnose, discover, downloads, duplicates, friends, notices, formats, gemini, identify, jellyfin, manager, notify, peek, phono, providers, series, freno, tmdb, updater, vigia, follow, skipseg
+from . import __version__, auth, youtube, efweb, jfadmin, autoid, bot, channels, chsearch, config, convert, diagnose, discover, downloads, duplicates, friends, notices, formats, subsya, gemini, identify, jellyfin, manager, notify, peek, phono, providers, series, freno, tmdb, updater, vigia, follow, skipseg
 from .library import Library
 
 log = logging.getLogger(__name__)
@@ -87,6 +87,7 @@ class App:
         self.tg_key = None
         self.tg_lock = threading.Lock()
         self.logs = LogBuffer()
+        self.urgent = subsya.Urgent(self)
         logging.getLogger().addHandler(self.logs)
         try:  # registro también en /config/subman.log (sobrevive a reinicios)
             fh = logging.handlers.RotatingFileHandler(Path(config_path).parent / "subman.log",
@@ -193,8 +194,12 @@ class App:
                     if why:
                         self.state.update(waiting=why)
                     freno.wait()  # nadie viendo nada en Jellyfin y por debajo del tope de procesador
+                    if self.urgent.busy:
+                        self.state.update(waiting="primero los subtítulos que pediste")
+                        self.urgent.give_way()
                     self.state.update(waiting="")
-                    res = manager.process(m, lib, provs, settings)
+                    with self.urgent.hold(m.id):
+                        res = manager.process(m, lib, provs, settings)
                     self.state.update(quota=[p.name for p in provs if getattr(p, "exhausted", False)])
                     if res:
                         log.info("%s: %s", m.label, res)
@@ -374,6 +379,47 @@ class App:
             out["langs"][lang] = {"status": r["status"], "path": r["path"], "source": r["source"],
                                   "updated": r["updated"], "detail": detail}
         return out
+
+    # --- «Pedir subtítulos» -----------------------------------------------------------
+    def subs_scope(self, media_id: int, scope: str) -> tuple[list[int], str]:
+        """El video, su temporada o su serie (según lo que se pida desde la ficha)."""
+        lib = self.library()
+        found = lib.media("id=?", (media_id,))
+        if not found:
+            return [], ""
+        m = found[0]
+        if m.kind != "episode" or scope == "one":
+            return [m.id], m.label
+        if scope == "season" and m.season is not None:
+            eps = lib.media("kind='episode' AND title=? AND season=?", (m.title, m.season), order="episode")
+            return [e.id for e in eps], f"{m.title} · temporada {m.season}"
+        eps = lib.media("kind='episode' AND title=?", (m.title,), order="season, episode")
+        return [e.id for e in eps], m.title
+
+    def subs_ask(self, b: dict) -> dict:
+        ids, label = self.subs_scope(int(b["id"]), b.get("scope") or "one")
+        return self.urgent.ask(ids, label, renew=bool(b.get("renew")) and len(ids) == 1)
+
+    def subs_state(self, media_id: int) -> dict:
+        return {"ok": True, "request": self.urgent.status([media_id])}
+
+    def tv_subs(self, user: dict, item_id: str) -> dict:
+        """Cómo va en la ficha de Everflix o de la tele."""
+        cfg = self.cfg()
+        lib = self.library(cfg)
+        ids, _ = subsya.from_jellyfin(cfg, lib, item_id)
+        have = False
+        if len(ids) == 1:
+            r = lib.subtitle_status(ids[0], cfg["languages"][0])
+            have = bool(r and r["status"] == "ok" and r["path"])
+        return {"ok": True, "found": bool(ids), "have": have, "renew": have and bool(user.get("admin")),
+                "request": self.urgent.status(ids) if ids else None}
+
+    def tv_subs_ask(self, user: dict, b: dict) -> dict:
+        cfg = self.cfg()
+        ids, label = subsya.from_jellyfin(cfg, self.library(cfg), str(b["item"]))
+        renew = bool(b.get("renew")) and bool(user.get("admin")) and len(ids) == 1
+        return self.urgent.ask(ids, label, user["id"], str(b.get("device") or ""), renew)
 
     def retry(self, media_id: int) -> dict:
         self.library().reset(media_id)
@@ -3080,6 +3126,8 @@ def make_handler(app: App):
         "/api/folders": lambda q: app.folders(q.get("path", [""])[0]),
         "/api/library": lambda q: app.library_list(),
         "/api/item": lambda q: app.item(int(q["id"][0])),
+        "/api/subs": lambda q: app.subs_state(int(q["id"][0])),
+        "/api/subs/recent": lambda q: {"ok": True, "items": app.urgent.recent()},
         "/api/log": lambda q: {"lines": list(app.logs.lines)},
         "/api/performance": lambda q: {"ok": True, **app.cfg().get("performance", {})},
         "/api/trash": lambda q: app.trash(),
@@ -3137,6 +3185,7 @@ def make_handler(app: App):
         "/api/run": lambda b: (app.wake.set(), {"ok": True})[1],
         "/api/retry": lambda b: app.retry(int(b["id"])),
         "/api/accept": lambda b: app.accept(int(b["id"]), b["lang"]),
+        "/api/subs/ask": lambda b: app.subs_ask(b),
         "/api/reject": lambda b: app.reject(int(b["id"]), b["lang"]),
         "/api/restore": lambda b: app.restore(b["path"]),
         "/api/scope": lambda b: app.scope_set(b["section"], list(b.get("roots") or [])),
@@ -3210,6 +3259,7 @@ def make_handler(app: App):
         "/api/pedir/mine": lambda u, q: app._dsc(lambda d: {"items": app._friends().mine(u)}),
         "/api/pedir/admin": lambda u, q: app.tv_admin(u),
         "/api/pedir/skip": lambda u, q: app.skip_for(q.get("id", [""])[0]),
+        "/api/pedir/subs": lambda u, q: app.tv_subs(u, q.get("item", [""])[0]),
         "/api/pedir/autofollow": lambda u, q: app.follow_list() if u.get("admin") else {"ok": True, "items": []},
         "/api/pedir/home": lambda u, q: app._dsc(lambda d: {"rows": app._friends().tv_home(u)}),
         "/api/yt/home": lambda u, q: {"ok": True, "rows": app.yt().home(u["id"])},
@@ -3238,6 +3288,7 @@ def make_handler(app: App):
         "/api/yt/unlink": lambda u, b: (app.yt().unlink(), {"ok": True})[1] if app.yt().mine(u["id"]) else {"ok": False, "error": "sólo para el administrador"},
         "/api/yt/update": lambda u, b: (app.yt().update(), {"ok": True, "version": app.yt().version()})[1] if u.get("admin") else {"ok": False, "error": "sólo para el administrador"},
         "/api/pedir/rate": lambda u, b: app.tv_rate(u, b),
+        "/api/pedir/subs": lambda u, b: app.tv_subs_ask(u, b),
         "/api/pedir/autofollow": lambda u, b: app.follow_set(b) if u.get("admin") else {"ok": False, "error": "sólo para el administrador"},
         "/api/pedir/ask": lambda u, b: app.friends_ask(u, b),
         "/api/pedir/decide": lambda u, b: app.friends_decide(b) if u.get("admin") else {"ok": False, "error": "sólo para el administrador"},
@@ -3711,6 +3762,7 @@ def serve(config_path: str, port: int | None = None) -> None:
     freno.start(app.cfg)
     vigia.Vigia(Path(config_path).parent, notify=lambda text: app._notify(app.cfg(), text)).start()
     threading.Thread(target=app.worker, name="trabajador", daemon=True).start()
+    threading.Thread(target=app.urgent.worker, name="subtitulos-pedidos", daemon=True).start()
     threading.Thread(target=app.dupes_watch, name="vigia-duplicados", daemon=True).start()
     threading.Thread(target=app.converter, name="conversión", daemon=True).start()
     threading.Thread(target=app.automatic, name="automático", daemon=True).start()

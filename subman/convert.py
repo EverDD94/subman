@@ -168,8 +168,11 @@ def run_ffmpeg(cmd: list[str], duration: float, progress, stop) -> None:
 def _extract_subs(src: str, video_stem: Path, subs: list[dict]) -> list[str]:
     """Saca los subtítulos de texto a .srt al lado del video (sin pisar ninguno que ya exista)."""
     made = []
+    count: dict[tuple, int] = {}
     for s in subs:
-        name = f"{video_stem.name}.{s['lang']}{'.forced' if s['forced'] else ''}.srt"
+        key = (s["lang"], s["forced"])
+        n = count[key] = count.get(key, -1) + 1  # varias pistas «spa» (latino, España, catalán...): todas
+        name = f"{video_stem.name}.{s['lang']}{'.forced' if s['forced'] else ''}{'.' + str(n) if n else ''}.srt"
         dest = video_stem.parent / name
         if dest.exists():
             continue

@@ -87,11 +87,28 @@ _STOPWORDS = {
 }
 
 
+# Idiomas que se confunden con el español: se reconocen por palabras que el español no usa.
+LOOKALIKES = ("ca", "gl", "pt")
+_MARKERS = {
+    "ca": {"amb", "però", "això", "què", "és", "aquest", "aquesta", "els", "dels", "als", "perquè", "doncs",
+           "molt", "més", "jo", "tinc", "vull", "gràcies", "nosaltres", "meva", "teva", "està", "res", "ara"},
+    "gl": {"non", "unha", "vostede", "moito", "moi", "teño", "tamén", "ao", "dunha", "nun", "grazas", "hai",
+           "agora", "quero", "iso"},
+    "pt": {"não", "você", "uma", "isso", "então", "obrigado", "estou", "muito", "ele", "ela", "em", "um", "tudo"},
+}
+_SPANISH_ONLY = {"pero", "qué", "esto", "porque", "muy", "más", "usted", "tengo", "gracias", "quiero",
+                 "nosotros", "nada", "ahora", "los", "las", "yo", "está", "con", "y", "eso"}
+
+
 def detect_language(cues: list[Cue]) -> str | None:
     """Idioma del texto por palabras frecuentes; None si no está claro."""
     words = re.findall(r"[a-záéíóúüñçãõàèêâôœ']+", " ".join(c.text for c in cues[:400]).lower())
     if len(words) < 50:
         return None
+    marks = {lang: sum(w in mk for w in words) for lang, mk in _MARKERS.items()}
+    other = max(marks, key=marks.get)
+    if marks[other] >= 0.04 * len(words) and marks[other] > sum(w in _SPANISH_ONLY for w in words):
+        return other
     scores = {lang: sum(w in sw for w in words) / len(words) for lang, sw in _STOPWORDS.items()}
     best = max(scores, key=scores.get)
     second = sorted(scores.values())[-2]

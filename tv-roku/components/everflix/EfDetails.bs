@@ -41,6 +41,16 @@ sub init()
     m.moreTask = CreateObject("roSGNode", "EfTask")
     m.moreTask.observeField("result", "onMore")
     m.moreState = ""
+    m.subsTask = CreateObject("roSGNode", "EfTask")
+    m.subsTask.observeField("result", "onSubs")
+    m.subsAskTask = CreateObject("roSGNode", "EfTask")
+    m.subsAskTask.observeField("result", "onSubsAsked")
+    m.subsTimer = CreateObject("roSGNode", "Timer")
+    m.subsTimer.duration = 8
+    m.subsTimer.observeField("fire", "loadSubs")
+    m.subs_ = invalid
+    m.subsFor = ""
+    m.subsNote = ""
     m.cameBack = false
     m.asked = false
     m.finishedTask = CreateObject("roSGNode", "EfTask")
@@ -84,7 +94,11 @@ sub onLoaded()
     m.audioLang = invalid
     m.seasons = r.seasons.count() > 0
     m.seasonId = r.seasonId
+    m.subs_ = invalid
+    m.subsFor = ""
+    m.subsNote = ""
     loadRating()
+    loadSubs()
     buildLangs()
     buildButtons()
 
@@ -198,6 +212,7 @@ sub buildButtons()
             list.push({ key: "more", icon: "plus", text: moreText, selected: m.moreState <> "" })
         end if
     end if
+    if canAskSubs() then list.push({ key: "asksubs", icon: "search", text: subsText(), selected: subsBusy() })
     lang = langText()
     if lang <> "" then list.push({ key: "langs", icon: "globe", text: "Idioma" })
     index = m.buttons.index
@@ -227,6 +242,7 @@ sub updateHint()
             m.hint.text = "Bajar sola la próxima parte de la saga"
         end if
     end if
+    if key = "asksubs" then m.hint.text = "Se buscan antes que todo lo demás y te aviso cuando estén"
     if key = "langs" then m.hint.text = "Audio y subtítulos · " + langText()
     if key = "season" and isValid(m.episodeList) then m.hint.text = `${m.episodeList.count()} episodios · elige temporada`
 end sub
@@ -448,6 +464,8 @@ sub onButton()
         openLangPicker()
     else if key = "season"
         openSeasonPicker()
+    else if key = "asksubs"
+        askSubs()
     else if key = "rate"
         openRatePicker()
     else if key = "follow"
@@ -524,6 +542,90 @@ sub openLangPicker()
     openPicker("langs", "Audio y subtítulos", list)
 end sub
 
+' «Pedir subtítulos»: va antes que la búsqueda general de Videotecario y avisa en la tele al terminar
+function canAskSubs() as boolean
+    if not isValid(m.data) then return false
+    kind = m.data.item.Type
+    return kind = "Movie" or kind = "Episode" or kind = "Series"
+end function
+
+function subsBusy() as boolean
+    if not isValid(m.subs_) or not isValid(m.subs_.request) then return false
+    state = m.subs_.request.state
+    return state = "cola" or state = "buscando"
+end function
+
+function subsText() as string
+    if subsBusy()
+        r = m.subs_.request
+        if r.total > 1 then return `Buscando ${r.done}/${r.total}`
+        return "Buscando…"
+    end if
+    if m.subsNote <> "" then return m.subsNote
+    if isValid(m.subs_) and m.subs_.renew = true then return "Otros subtítulos"
+    return "Pedir subtítulos"
+end function
+
+sub loadSubs()
+    if not canAskSubs() then return
+    id = m.subsFor
+    if id = ""
+        target = playTarget()
+        if not isValid(target) then return
+        id = target.Id
+    end if
+    m.subsTask.job = "vt"
+    m.subsTask.args = { path: "/api/pedir/subs?item=" + id }
+    m.subsTask.control = "STOP"
+    m.subsTask.control = "RUN"
+end sub
+
+sub onSubs()
+    r = m.subsTask.result
+    if not isValid(r) or r.ok <> true or not isValid(r.data) or r.data.ok <> true then return
+    m.subs_ = r.data
+    buildButtons()
+    layout()
+    if subsBusy() then m.subsTimer.control = "start"
+end sub
+
+sub askSubs()
+    if subsBusy() then return
+    item = m.data.item
+    if item.Type <> "Series"
+        sendSubs(item.Id, isValid(m.subs_) and m.subs_.renew = true)
+        return
+    end if
+    list = []
+    target = playTarget()
+    if isValid(target) then list.push({ key: target.Id, text: `Este capítulo (T${target.ParentIndexNumber ?? 1} · E${target.IndexNumber ?? 1})` })
+    if isValid(m.seasonId) then list.push({ key: m.seasonId, text: "Toda la temporada" })
+    list.push({ key: item.Id, text: "Toda la serie" })
+    openPicker("asksubs", "Pedir subtítulos", list)
+end sub
+
+sub sendSubs(id as string, renew as boolean)
+    m.subsFor = id
+    m.subsNote = "Pidiendo…"
+    m.subsAskTask.job = "vt"
+    m.subsAskTask.args = { path: "/api/pedir/subs", body: { item: id, renew: renew } }
+    m.subsAskTask.control = "STOP"
+    m.subsAskTask.control = "RUN"
+    buildButtons()
+end sub
+
+sub onSubsAsked()
+    r = m.subsAskTask.result
+    if isValid(r) and r.ok = true and isValid(r.data) and r.data.LookupCI("ok") = true
+        m.subsNote = "Pedido"
+        loadSubs()
+    else
+        m.subsNote = "No se pudo pedir"
+    end if
+    buildButtons()
+    layout()
+end sub
+
 sub openPicker(mode as string, title as string, list as object)
     m.pickerMode = mode
     m.picker.title = title
@@ -538,7 +640,10 @@ end sub
 
 sub onPicked()
     key = m.picker.pressed
-    if m.pickerMode = "season"
+    if m.pickerMode = "asksubs"
+        closePicker()
+        sendSubs(key, false)
+    else if m.pickerMode = "season"
         closePicker()
         if key <> m.seasonId
             m.seasonId = key

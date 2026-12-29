@@ -341,6 +341,40 @@ class Videotecario(private val jellyfinUrl: String?, private val token: String?)
 		}.getOrDefault(false)
 	}
 
+	/** How the «Pedir subtítulos» request of an item (movie, episode, season or series) is going. */
+	data class Subs(val renew: Boolean, val state: String, val done: Int, val total: Int) {
+		val busy get() = state == "cola" || state == "buscando"
+	}
+
+	suspend fun subs(itemId: String): Subs? = withContext(Dispatchers.IO) {
+		val base = base ?: return@withContext null
+		runCatching {
+			val body = request(URL("$base/api/pedir/subs?item=$itemId"), null) ?: return@runCatching null
+			val root = Json.parseToJsonElement(body).jsonObject
+			if (root["ok"]?.jsonPrimitive?.booleanOrNull != true) return@runCatching null
+			val req = runCatching { root["request"]?.jsonObject }.getOrNull()
+			Subs(
+				renew = root["renew"]?.jsonPrimitive?.booleanOrNull == true,
+				state = req?.get("state")?.jsonPrimitive?.content ?: "",
+				done = req?.get("done")?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
+				total = req?.get("total")?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
+			)
+		}.getOrNull()
+	}
+
+	/** Asks Videotecario to look for these subtitles before anything else. Returns true when it was accepted. */
+	suspend fun askSubs(itemId: String, renew: Boolean): Boolean = withContext(Dispatchers.IO) {
+		val base = base ?: return@withContext false
+		runCatching {
+			val payload = buildJsonObject {
+				put("item", itemId)
+				put("renew", renew)
+			}
+			val body = request(URL("$base/api/pedir/subs"), payload) ?: return@runCatching false
+			Json.parseToJsonElement(body).jsonObject["ok"]?.jsonPrimitive?.booleanOrNull == true
+		}.getOrDefault(false)
+	}
+
 	/** Intro and credits Videotecario marked for this episode: "intro"/"credits" -> (start, end) in seconds. */
 	suspend fun skips(itemId: String): Map<String, Pair<Double, Double>> = withContext(Dispatchers.IO) {
 		val base = base ?: return@withContext emptyMap()

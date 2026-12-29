@@ -142,8 +142,32 @@ private fun DetailsScreen(id: UUID) {
 	var canRate by remember { mutableStateOf(false) }
 	var following by remember { mutableStateOf(false) }
 	var moreState by remember { mutableStateOf("") }
+	var subsState by remember { mutableStateOf<Videotecario.Subs?>(null) }
+	// the item asked for (series pages can ask for an episode, a season or everything)
+	var subsFor by remember { mutableStateOf<UUID?>(null) }
+	var subsNote by remember { mutableStateOf("") }
+	fun sendSubs(target: UUID, renew: Boolean) {
+		subsNote = "Pidiendo…"
+		scope.launch {
+			if (videotecario.askSubs(target.toString().replace("-", ""), renew)) {
+				subsNote = "Pedido"
+				subsFor = target
+				subsState = Videotecario.Subs(false, "cola", 0, 1)
+			} else subsNote = "No se pudo pedir"
+		}
+	}
 	val askedRating = remember { mutableSetOf<String>() }
 	var panel by remember { mutableStateOf<String?>(null) }
+
+	// «Pedir subtítulos»: how it is going, refreshed while it is being searched
+	val subsItem = subsFor ?: nextUp?.id ?: item?.id
+	LaunchedEffect(subsItem, subsState?.busy, resumes) {
+		val target = subsItem ?: return@LaunchedEffect
+		do {
+			videotecario.subs(target.toString().replace("-", ""))?.let { subsState = it }
+			if (subsState?.busy == true) kotlinx.coroutines.delay(8000)
+		} while (subsState?.busy == true)
+	}
 
 	LaunchedEffect(id, resumes) {
 		val firstLoad = item == null
@@ -342,6 +366,20 @@ private fun DetailsScreen(id: UUID) {
 						}
 					}
 				}
+				if (current.type == BaseItemKind.MOVIE || current.type == BaseItemKind.EPISODE || current.type == BaseItemKind.SERIES) {
+					val asked = subsState
+					val text = when {
+						asked?.busy == true -> if (asked.total > 1) "Buscando ${asked.done}/${asked.total}" else "Buscando…"
+						subsNote.isNotEmpty() -> subsNote
+						asked?.renew == true -> "Otros subtítulos"
+						else -> "Pedir subtítulos"
+					}
+					GlassTile("CC", text, selected = asked?.busy == true, onFocus = { hint = "Se buscan antes que todo lo demás y te aviso cuando estén" }) {
+						if (asked?.busy != true) {
+							if (current.type == BaseItemKind.SERIES) panel = "asksubs" else sendSubs(current.id, asked?.renew == true)
+						}
+					}
+				}
 				if (audios.size > 1 || subs.isNotEmpty()) GlassTile("🌐", "Idioma", onFocus = {
 					hint = "Audio y subtítulos · " + listOfNotNull(
 						if (audios.size > 1) langName(audioLang ?: audios.first()) else null,
@@ -382,6 +420,15 @@ private fun DetailsScreen(id: UUID) {
 		}
 
 		when (panel) {
+			"asksubs" -> SidePanel(
+				title = "Pedir subtítulos",
+				options = buildList {
+					nextUp?.let { add(PanelOption(it.id.toString(), "Este capítulo (T${it.parentIndexNumber ?: 1} · E${it.indexNumber ?: 1})")) }
+					season?.let { add(PanelOption(it.toString(), "Toda la temporada")) }
+					item?.let { add(PanelOption(it.id.toString(), "Toda la serie")) }
+				},
+				onDismiss = { panel = null },
+			) { key -> panel = null; sendSubs(UUID.fromString(key), false) }
 			"season" -> SidePanel(
 				title = series?.name ?: "Temporadas",
 				options = seasons.map { PanelOption(it.id.toString(), it.name ?: "", selected = it.id == season) },

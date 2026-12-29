@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import audio, subtitles, sync, verify
-from .library import Library, Media, sidecars
+from .library import LANG_ALIASES, Library, Media, sidecars
 from .providers import Provider, QuotaExceeded
 
 log = logging.getLogger(__name__)
@@ -96,7 +96,10 @@ def _classify(media: Media, cfg: Settings) -> tuple[dict[str, list[tuple[Path, l
                 cues = []
             detected = subtitles.detect_language(cues) if cues else None
         lang = detected or tag
-        if lang in cfg.languages and cues:
+        # Catalán, gallego o portugués etiquetado como español: se aparta para que no salga como «Español».
+        if _lookalike(detected, cfg) and tag in cfg.languages:
+            archive.append((detected, path))
+        elif lang in cfg.languages and cues:
             candidates[lang].append((path, cues))
         elif lang in cfg.archive_languages:
             archive.append((lang, path))
@@ -106,6 +109,73 @@ def _classify(media: Media, cfg: Settings) -> tuple[dict[str, list[tuple[Path, l
 def _target(media: Media, lang: str) -> Path:
     video = Path(media.path)
     return video.with_name(f"{video.stem}.{lang}.srt")
+
+
+def _lookalike(detected: str | None, cfg: Settings) -> bool:
+    return detected in subtitles.LOOKALIKES and detected not in cfg.languages
+
+
+_checked: dict[tuple, str | None] = {}  # (ruta, fecha) -> idioma: para no releer en cada pasada
+
+
+def _saved_language(path: Path) -> str | None:
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+        if key not in _checked:
+            _checked[key] = subtitles.detect_language(subtitles.load(path))
+        return _checked[key]
+    except Exception:
+        return None
+
+
+def _recover(media: Media, lib: Library, lang: str, cfg: Settings) -> None:
+    """Devuelve junto al video los subtítulos en ``lang`` que había en la papelera o dentro del original."""
+    video = Path(media.path)
+    found = []
+    trashed = Path(cfg.trash_dir) / _relative(video, cfg.roots)
+    for tag, path in sidecars(trashed):
+        if tag == lang and path.suffix.lower() in _READABLE:
+            try:
+                found.append(subtitles.load(path))
+            except Exception:
+                pass
+    try:
+        row = lib.db.execute("SELECT kept FROM converted WHERE new=? ORDER BY id DESC", (media.path,)).fetchone()
+        if row and Path(row["kept"]).exists():
+            found += [cues for s, cues in audio.embedded_text_subtitles(row["kept"])
+                      if s.get("tags", {}).get("language", "").lower() in LANG_ALIASES.get(lang, (lang,))]
+    except Exception as e:
+        log.warning("%s: no se pudo mirar el video original: %s", media.label, e)
+    tag, n, seen = ("spa" if lang == "es" else lang), 0, set()
+    for cues in found:
+        key = tuple((c.start, c.end, c.text) for c in cues)
+        if not cues or key in seen or _lookalike(subtitles.detect_language(cues), cfg):
+            continue
+        seen.add(key)
+        while True:
+            dest = video.with_name(f"{video.stem}.{tag}{'.' + str(n) if n else ''}.srt")
+            n += 1
+            if not dest.exists():
+                break
+        subtitles.save(cues, dest)
+        log.info("%s: recuperado %s", media.label, dest.name)
+
+
+def _repair(media: Media, lib: Library, cfg: Settings) -> None:
+    """Si el subtítulo ya puesto resulta ser catalán (o parecido), se quita y se busca el bueno."""
+    for lang in cfg.languages:
+        target = _target(media, lang)
+        if cfg.dry_run or not target.exists():
+            continue
+        detected = _saved_language(target)
+        if not _lookalike(detected, cfg):
+            continue
+        row = lib.subtitle_status(media.id, lang)
+        _move(target, cfg.trash_dir, cfg, f"no es {lang}: es {detected}")
+        if row and row["source"] and not row["source"].startswith("local:"):
+            lib.reject(media.id, lang, row["source"])
+        lib.reset(media.id, lang)
+        _recover(media, lib, lang, cfg)
 
 
 # Carpetas cuyo contenido ya está en español (Películas en Español, Series Españolas, Novelas...).
@@ -177,6 +247,7 @@ def process(media: Media, lib: Library, providers: list[Provider], cfg: Settings
             cache["ref"] = sync.build_reference(media.path, cfg.reference)
         return cache["ref"]
 
+    _repair(media, lib, cfg)
     candidates, archive = _classify(media, cfg)
     for lang, path in archive:
         _move(path, str(Path(cfg.archive_dir) / lang), cfg, f"idioma {lang}")
@@ -255,7 +326,7 @@ def process(media: Media, lib: Library, providers: list[Provider], cfg: Settings
                     except Exception as e:
                         log.warning("%s: fallo descargando %s: %s", media.label, cand.id, e)
                         continue
-                    if not cues:
+                    if not cues or _lookalike(subtitles.detect_language(cues), cfg):
                         continue
                     synced, rep = sync.sync(cues, reference())
                     log.info("%s [%s] %s:%s -> %s", media.label, lang, prov.name, cand.release, rep.verdict)

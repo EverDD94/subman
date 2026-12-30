@@ -2505,6 +2505,21 @@ class App:
                 log.info("canales: %s: %s", c["link"], e)
                 chs.set(c["id"], checked=time.time(), note=f"error: {str(e)[:150]}")
 
+    def _dl_register(self, cfg: dict, video: Path) -> None:
+        """Apunta en Biblioteca lo recién descargado: la pasada puede estar ocupada o frenada un buen rato."""
+        folder = video.parent
+        inside = any(folder.is_relative_to(r) for r in cfg.get("library") or [])
+        if not inside or any(folder.is_relative_to(e) for e in config.excluded(cfg)):
+            return
+        try:
+            lib = self.library(cfg)
+            try:
+                lib.scan([folder], exclude=config.excluded(cfg), partial=True)
+            finally:
+                lib.db.close()
+        except (OSError, sqlite3.Error) as e:  # ya lo verá la siguiente revisión
+            log.warning("descargas: no se pudo apuntar %s en Biblioteca (%s)", video.name, e)
+
     def _dl_one(self, cfg: dict, dl, row: dict) -> None:
         d = cfg["downloads"]
         rid = row["id"]
@@ -2639,6 +2654,7 @@ class App:
                     status.show(f"⬇️ Descargando\n\n{label}\n\n✅ {len(placed)} capítulo{'s' if len(placed) != 1 else ''} ya en la biblioteca\n"
                                 "⏳ esperando el siguiente…")
                 log.info("descargas: %s -> %s", path.name, final)
+                self._dl_register(cfg, final)  # que salga ya en Biblioteca, sin esperar la revisión
                 self.wake.set()  # que busque y compruebe los subtítulos ya
                 self._jellyfin_refresh(cfg)
 
@@ -2759,6 +2775,9 @@ class App:
             if not placed:
                 raise ValueError("el bot no mandó ningún video")
             swapped = self._dl_swap(cfg, dl, row, placed)
+            if swapped:  # la nueva pudo quedarse con otro nombre
+                for p in placed:
+                    self._dl_register(cfg, Path(p))
             dl.set(rid, state="listo", detail=f"{len(placed)} video(s) en la biblioteca{swapped}", dest=json.dumps(placed, ensure_ascii=False))
             n = f"\n{len(placed)} capítulos" if row["kind"] == "tv" and len(placed) != 1 else ""
             status.show(f"✅ Finalizado: ya está en tu biblioteca\n\n{label}{n}", final=True)

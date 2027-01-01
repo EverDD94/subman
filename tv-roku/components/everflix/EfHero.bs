@@ -71,6 +71,7 @@ sub onItem()
     end if
     rating = item.LookupCI("OfficialRating")
     if isValidAndNotEmpty(rating) then meta.push(rating)
+    if m.top.note <> "" then meta.push(m.top.note)
     m.meta.text = UCase(meta.join(" · "))
     m.top.findNode("badgeRow").visible = badge <> "" or m.meta.text <> ""
 

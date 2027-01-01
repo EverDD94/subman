@@ -1153,11 +1153,14 @@ function paintDetails() {
     it.Type === "Movie" ? runText(it.RunTimeTicks) : it.ChildCount ? `${it.ChildCount} temporada${it.ChildCount > 1 ? "s" : ""}` : "", (it.Genres || []).slice(0, 3).join(", ")].filter(Boolean);
   const L = pickLangs(streamsOf(target), langKey(it));
   det.langs = L;
+  // «Subtítulos: Español»: lo que ve Jellyfin más lo que Videotecario ya puso
+  const have = [...new Set([...L.subs, ...((det.subs && det.subs.langs) || [])].map(langName))];
+  const subsNote = !have.length ? "" : "Subtítulos: " + (have.length > 3 ? `${have[0]} y ${have.length - 1} más` : have.join(", "));
   const langText = [L.audios.length > 1 ? langName(L.audio) : "", L.subs.length ? (L.sub ? "Sub. " + langName(L.sub) : "Sin subtítulos") : ""].filter(Boolean).join(" · ");
   const names = {"2": "Me encanta", "1": "Me gusta", "-1": "No me gusta"};
   const rateText = det.rating != null && names[String(det.rating)] || "Calificar";
   const logo = logoOf(it);
-  el.innerHTML = `<div class="kicker"><span class="tag">${it.Type === "Series" ? "Serie" : "Película"}</span>${esc([it.ProductionYear, (it.Genres || [])[0], it.OfficialRating].filter(Boolean).join(" · "))}</div>
+  el.innerHTML = `<div class="kicker"><span class="tag">${it.Type === "Series" ? "Serie" : "Película"}</span>${esc([it.ProductionYear, (it.Genres || [])[0], it.OfficialRating, subsNote].filter(Boolean).join(" · "))}</div>
     ${logo ? `<img class="logoimg" src="${esc(logo)}" alt="${esc(it.Name)}">` : `<h1>${esc(it.Name)}</h1>`}
     ${it.Type === "Series" && target ? `<div class="epline">${epCode(target)} · ${esc(target.Name)}${leftText(target) ? `<span class="left">${leftText(target)}</span>` : ""}</div>`
       : leftText(it) ? `<div class="epline"><span class="left">${leftText(it)}</span></div>` : `<div class="meta">${meta.slice(1).map(esc).join('<span class="dot">·</span>')}</div>`}
@@ -1258,8 +1261,22 @@ async function loadSubReq() {
   if (r.ok) det.subs = r;
   if (was && !subsBusy() && r.request && r.request.message) toast(r.request.message);
   if (was || subsBusy()) paintDetails();
-  else if (r.renew) paintDetails();
+  else if (r.renew || (r.langs || []).length) paintDetails();
+  if (!subsBusy() && (r.langs || []).length && (was || !(det.langs && det.langs.subs.length))) reloadStreams(8);
   if (subsBusy()) { clearTimeout(d.subsTimer); d.subsTimer = setTimeout(() => { if (det === d) loadSubReq(); }, 5000); }
+}
+// Jellyfin tarda un poco en ver un subtítulo nuevo: releer el video hasta que salga
+async function reloadStreams(left) {
+  const d = det, it = subsItem();
+  if (!it || !left) return;
+  const fresh = await jf(`/Users/${U()}/Items/${it.Id}`).catch(() => null);
+  if (det !== d || !$("#det") || !fresh) return;
+  if (streamsOf(fresh).some(s => s.Type === "Subtitle")) {
+    Object.assign(it, {MediaStreams: fresh.MediaStreams, MediaSources: fresh.MediaSources});
+    return paintDetails();
+  }
+  clearTimeout(d.streamsTimer);
+  d.streamsTimer = setTimeout(() => { if (det === d) reloadStreams(left - 1); }, 8000);
 }
 async function askSubs(target) {
   let item = det.item, renew = false;

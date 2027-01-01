@@ -342,7 +342,7 @@ class Videotecario(private val jellyfinUrl: String?, private val token: String?)
 	}
 
 	/** How the «Pedir subtítulos» request of an item (movie, episode, season or series) is going. */
-	data class Subs(val renew: Boolean, val state: String, val done: Int, val total: Int) {
+	data class Subs(val renew: Boolean, val state: String, val done: Int, val total: Int, val langs: List<String> = emptyList()) {
 		val busy get() = state == "cola" || state == "buscando"
 	}
 
@@ -358,6 +358,7 @@ class Videotecario(private val jellyfinUrl: String?, private val token: String?)
 				state = req?.get("state")?.jsonPrimitive?.content ?: "",
 				done = req?.get("done")?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
 				total = req?.get("total")?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
+				langs = runCatching { root["langs"]?.jsonArray?.map { it.jsonPrimitive.content } }.getOrNull().orEmpty(),
 			)
 		}.getOrNull()
 	}

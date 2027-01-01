@@ -28,6 +28,8 @@
   </children>
   <interface>
     <field id="item" type="assocarray" onChange="onItem" />
+    <!-- extra text for the line with year and genre, e.g. the subtitles it has -->
+    <field id="note" type="string" onChange="onItem" />
     <field id="preview" type="boolean" value="false" onChange="onPreview" />
     <field id="overviewLines" type="integer" value="3" onChange="onLines" />
     <field id="maxHeight" type="integer" value="0" />

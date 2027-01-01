@@ -48,6 +48,9 @@ sub init()
     m.subsTimer = CreateObject("roSGNode", "Timer")
     m.subsTimer.duration = 8
     m.subsTimer.observeField("fire", "loadSubs")
+    m.streamsTask = CreateObject("roSGNode", "EfTask")
+    m.streamsTask.observeField("result", "onStreams")
+    m.streamsLeft = 0
     m.subs_ = invalid
     m.subsFor = ""
     m.subsNote = ""
@@ -97,6 +100,8 @@ sub onLoaded()
     m.subs_ = invalid
     m.subsFor = ""
     m.subsNote = ""
+    m.streamsLeft = 8
+    m.hero.note = ""
     loadRating()
     loadSubs()
     buildLangs()
@@ -155,6 +160,8 @@ end function
 
 sub buildButtons()
     item = m.data.item
+    note = subsHave()
+    if m.hero.note <> note then m.hero.note = note
     if item.Type = "Person"
         m.buttons.items = []
         m.buttons.visible = false
@@ -583,11 +590,72 @@ end sub
 sub onSubs()
     r = m.subsTask.result
     if not isValid(r) or r.ok <> true or not isValid(r.data) or r.data.ok <> true then return
+    wasBusy = subsBusy()
     m.subs_ = r.data
+    if wasBusy and not subsBusy() then m.streamsLeft = 8
     buildButtons()
     layout()
-    if subsBusy() then m.subsTimer.control = "start"
+    if subsBusy()
+        m.subsTimer.control = "start"
+        return
+    end if
+    ' Ya hay subtítulos pero Jellyfin aún no los ha visto (o se acaban de cambiar): releer el video
+    have = r.data.LookupCI("langs")
+    if not isValid(have) or have.count() = 0 or m.streamsLeft <= 0 then return
+    if m.subs.count() > 0 and not wasBusy then return
+    target = playTarget()
+    if not isValid(target) then return
+    m.streamsLeft -= 1
+    m.streamsTask.job = "item"
+    m.streamsTask.args = { id: target.Id }
+    m.streamsTask.control = "STOP"
+    m.streamsTask.control = "RUN"
+    if m.subs.count() = 0 then m.subsTimer.control = "start"
 end sub
+
+sub onStreams()
+    r = m.streamsTask.result
+    if not isValid(r) or not isValid(r.item) or not isValid(m.data) then return
+    fresh = r.item
+    target = playTarget()
+    if not isValid(target) or target.Id <> fresh.Id then return
+    ' los objetos se comparten: cambiando estos campos lo ve también el botón de reproducir
+    for each key in ["MediaSources", "MediaStreams"]
+        if isValid(fresh.LookupCI(key)) then target[key] = fresh[key]
+    end for
+    data = m.data
+    if data.item.Id = target.Id
+        data.item = target
+    else if isValid(data.nextUp) and data.nextUp.Id = target.Id
+        data.nextUp = target
+    else if isValid(m.episodeList) and m.episodeList.count() > 0
+        m.episodeList[0] = target
+    end if
+    m.data = data
+    if m.subs.count() = 0 then m.subLang = invalid
+    buildLangs()
+    buildButtons()
+    layout()
+end sub
+
+' «Subtítulos: Español» junto al año y el género
+function subsHave() as string
+    codes = []
+    if isValid(m.subs) then codes.append(m.subs)
+    if isValid(m.subs_) and isValid(m.subs_.LookupCI("langs")) then codes.append(m.subs_.LookupCI("langs"))
+    names = []
+    seen = {}
+    for each code in codes
+        name = ef.langName(code)
+        if not seen.DoesExist(name)
+            seen[name] = true
+            names.push(name)
+        end if
+    end for
+    if names.count() = 0 then return ""
+    if names.count() > 3 then return `Subtítulos: ${names[0]} y ${names.count() - 1} más`
+    return "Subtítulos: " + names.join(", ")
+end function
 
 sub askSubs()
     if subsBusy() then return

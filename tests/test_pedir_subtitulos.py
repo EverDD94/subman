@@ -97,3 +97,15 @@ def test_match_by_folder(tmp_path):
         lib.db.execute("INSERT INTO media (id, path, kind, title, size, mtime, seen) VALUES (?,?,'episode','x',1,0,0)", (i, p))
     assert subsya.match(lib, "/jellyfin/tv/B/S01E01.mkv") == 2
     assert subsya.match(lib, "/jellyfin/tv/B/S01E09.mkv") is None
+
+def test_ficha_says_which_subtitles_it_has(tmp_path):
+    from subman.web import App as Web
+    app, urgent = _setup(tmp_path, 1)
+    target = tmp_path / "S01E01.es.srt"
+    target.write_text("x")
+    urgent.library().set_subtitle(1, "es", str(target), "opensubtitles:r", "ok")
+    app.urgent = urgent
+    with mock.patch.object(subsya, "from_jellyfin", return_value=([1], "HP E1")):
+        assert Web.tv_subs(app, {"admin": True}, "abc")["langs"] == ["es"]
+        target.unlink()
+        assert Web.tv_subs(app, {"admin": True}, "abc")["langs"] == []

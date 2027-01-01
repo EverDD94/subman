@@ -250,7 +250,29 @@ private fun DetailsScreen(id: UUID) {
 	val audios = streams.filter { it.type == MediaStreamType.AUDIO }.mapNotNull { it.language }.distinct()
 	val subs = streams.filter { it.type == MediaStreamType.SUBTITLE }.mapNotNull { it.language }.distinct()
 	val userSettings = koinInject<org.jellyfin.androidtv.preference.UserSettingPreferences>()
-	LaunchedEffect(target.id) {
+	// Ya hay subtítulos pero Jellyfin aún no los ha visto (o se acaban de cambiar): releer el video
+	var wasBusy by remember { mutableStateOf(false) }
+	LaunchedEffect(subsState?.busy, subsState?.langs, target.id) {
+		if (subsState?.busy == true) {
+			wasBusy = true
+			return@LaunchedEffect
+		}
+		if (subsState?.langs.isNullOrEmpty() || (subs.isNotEmpty() && !wasBusy)) return@LaunchedEffect
+		wasBusy = false
+		repeat(8) {
+			val fresh = withContext(Dispatchers.IO) {
+				runCatching { api.userLibraryApi.getItem(itemId = target.id).content }.getOrNull()
+			} ?: return@LaunchedEffect
+			val found = fresh.mediaSources?.firstOrNull()?.mediaStreams.orEmpty().any { it.type == MediaStreamType.SUBTITLE }
+			if (found) {
+				if (subs.isEmpty()) subLang = null
+				if (nextUp?.id == fresh.id) nextUp = fresh else if (item?.id == fresh.id) item = fresh
+				return@LaunchedEffect
+			}
+			kotlinx.coroutines.delay(8000)
+		}
+	}
+	LaunchedEffect(target.id, subs) {
 		// Favourite languages from Ajustes > Reproducción
 		runCatching { userSettings.update() }
 		val p = org.jellyfin.androidtv.preference.UserSettingPreferences
@@ -291,7 +313,14 @@ private fun DetailsScreen(id: UUID) {
 				.verticalScroll(rememberScrollState())
 				.padding(top = 40.dp, bottom = 32.dp),
 		) {
-			Box(Modifier.fillMaxWidth(0.7f)) { HeroDetails(if (current.type == BaseItemKind.SERIES) nextUp ?: current else current, centered = true) }
+			// «Subtítulos: Español» junto al año y el género
+			val have = (subs + subsState?.langs.orEmpty()).map { langName(it) }.distinct()
+			val note = when {
+				have.isEmpty() -> ""
+				have.size > 3 -> "Subtítulos: ${have[0]} y ${have.size - 1} más"
+				else -> "Subtítulos: " + have.joinToString(", ")
+			}
+			Box(Modifier.fillMaxWidth(0.7f)) { HeroDetails(if (current.type == BaseItemKind.SERIES) nextUp ?: current else current, centered = true, note = note) }
 
 			// Floating bar of glass cards
 			if (current.type != BaseItemKind.PERSON) Row(

@@ -120,7 +120,7 @@ private fun DiscoverHeroDetails(title: DiscoverTitle, admin: Boolean) {
 }
 
 @Composable
-fun HeroDetails(item: BaseItemDto, preview: Boolean = false, centered: Boolean = false) {
+fun HeroDetails(item: BaseItemDto, preview: Boolean = false, centered: Boolean = false, note: String = "") {
 	val isEpisode = item.type == BaseItemKind.EPISODE
 	val title = if (isEpisode) item.seriesName ?: item.name else item.name
 	val runTicks = item.runTimeTicks ?: 0L
@@ -137,6 +137,7 @@ fun HeroDetails(item: BaseItemDto, preview: Boolean = false, centered: Boolean =
 		item.productionYear?.toString(),
 		item.genres?.take(2)?.joinToString(" · ")?.takeIf { it.isNotBlank() },
 		item.officialRating,
+		note.takeIf { it.isNotBlank() },
 	).joinToString(" · ")
 	val episodeLine = if (isEpisode) listOfNotNull(
 		if (item.parentIndexNumber != null && item.indexNumber != null) "T${item.parentIndexNumber} · E${item.indexNumber}" else null,

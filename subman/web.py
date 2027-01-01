@@ -409,10 +409,15 @@ class App:
         lib = self.library(cfg)
         ids, _ = subsya.from_jellyfin(cfg, lib, item_id)
         have = False
+        langs = []  # subtítulos que ya están puestos, aunque Jellyfin aún no los haya visto
         if len(ids) == 1:
             r = lib.subtitle_status(ids[0], cfg["languages"][0])
             have = bool(r and r["status"] == "ok" and r["path"])
-        return {"ok": True, "found": bool(ids), "have": have, "renew": have and bool(user.get("admin")),
+            for lang in cfg["languages"]:
+                r = lib.subtitle_status(ids[0], lang)
+                if r and r["status"] in ("ok", "revisar") and r["path"] and Path(r["path"]).exists():
+                    langs.append(lang)
+        return {"ok": True, "found": bool(ids), "have": have, "renew": have and bool(user.get("admin")), "langs": langs,
                 "request": self.urgent.status(ids) if ids else None}
 
     def tv_subs_ask(self, user: dict, b: dict) -> dict:

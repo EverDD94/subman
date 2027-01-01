@@ -3371,15 +3371,16 @@ async function loadDiscover() {
   if (dsc.section === "portada") return loadPortada();
   $("#dscBox").innerHTML = loading("Cargando…");
   dsc.page = 1;
-  const sec = dsc.section;
+  const sec = dsc.section, q = dsc.q;
+  const gone = () => dsc.section !== sec || (sec === "buscar" && dsc.q !== q);  // mientras tanto cambiaste de pestaña o de búsqueda
   try {
-    const r = dsc.section === "buscar" ? await api("/api/discover/search?q=" + encodeURIComponent(dsc.q))
-                                       : await api(`/api/discover?section=${dsc.section}&page=1`);
-    if (dsc.section !== sec) return;  // mientras tanto cambiaste de pestaña
+    const r = sec === "buscar" ? await api("/api/discover/search?q=" + encodeURIComponent(q))
+                               : await api(`/api/discover?section=${sec}&page=1`);
+    if (gone()) return;
     if (!r.ok) return dscError(r.error);
     dsc.items = r.items;
     renderDiscover();
-  } catch (e) { if (dsc.section === sec) dscError("No se pudo hablar con TheMovieDB: " + e.message); }
+  } catch (e) { if (!gone()) dscError("No se pudo cargar: " + e.message + ". Vuelve a intentarlo."); }
 }
 function renderDiscover() {
   if (["gustos", "estrenos", "plataformas", "descargas", "peticiones", "mias"].includes(dsc.section)) return;
@@ -3388,7 +3389,8 @@ function renderDiscover() {
   $("#dscMore").hidden = !["novedades", "clasicos"].includes(dsc.section);
   if (!items.length) {
     const empty = {"para-ti": `Todavía no hay recomendaciones. Contesta <a href="#" onclick="dscGo('gustos');return false">Mis gustos</a> o califica algunas con «Me gusta» o «Me encanta».`,
-                   "por-conseguir": "Nada por conseguir.", "calificadas": "Aún no has calificado nada."}[dsc.section] || "No hay nada aquí.";
+                   "por-conseguir": "Nada por conseguir.", "calificadas": "Aún no has calificado nada.",
+                   "buscar": `TheMovieDB no encontró nada con «${esc(dsc.q)}»${dsc.kind && dsc.items.length ? " en este filtro. Toca «Todo»" : ". Prueba con el título original (a menudo en inglés)"}.`}[dsc.section] || "No hay nada aquí.";
     $("#dscBox").innerHTML = `<p class="empty">${empty}</p>`; return;
   }
   setTimeout(dscWallShown);

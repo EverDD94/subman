@@ -8,7 +8,7 @@ import requests
 
 from .. import __version__
 from ..library import Media
-from .base import Candidate, Provider
+from .base import Candidate, Provider, titles
 
 log = logging.getLogger(__name__)
 API = "https://api.gestdown.info"
@@ -36,7 +36,7 @@ class Gestdown(Provider):
     def search(self, media: Media, languages: list[str]) -> list[Candidate]:
         if media.kind != "episode" or media.season is None or media.episode is None:
             return []
-        show = self._show(media.title)
+        show = next(filter(None, map(self._show, titles(media.title))), None)
         if not show:
             return []
         out = []

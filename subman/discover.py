@@ -932,6 +932,78 @@ class Discover:
         with ThreadPoolExecutor(6) as ex:
             return list(ex.map(one, PLATFORMS))
 
+    # días atrás de cada grupo de «Estrenos del mundo»: primero la última semana, luego la anterior y el resto del mes
+    WORLD_WINDOWS = ((0, 7), (8, 14), (15, 31))
+    # noticieros, realities, telenovelas diarias y programas de entrevistas: no cuentan como temporada nueva
+    DAILY_GENRES = (10763, 10764, 10766, 10767)
+
+    def _world_releases(self, today: date) -> list[dict]:
+        """«Estrenos del mundo»: lo más nuevo primero y, dentro de cada grupo, lo más popular. Películas por su
+        fecha para ver en casa (digital o disco en EE. UU.), series nuevas y temporadas nuevas."""
+        def ask(kind, page=1, **params):
+            res = self.api._get(f"/discover/{kind}", page=page, sort_by="popularity.desc",
+                                include_adult="false", **params)
+            return [d for d in res.get("results", []) if d.get("id") and d.get("poster_path")]
+
+        def days(ago):
+            return (today - timedelta(days=ago)).isoformat()
+
+        def movies(window):
+            new, old = window
+            return ask("movie", region="US", with_release_type="4|5",
+                       **{"release_date.gte": days(old), "release_date.lte": days(new),
+                          # que un disco nuevo de una película vieja no cuente como estreno
+                          "primary_release_date.gte": days(365), "vote_count.gte": 3})
+
+        def series(window):
+            new, old = window
+            return ask("tv", **{"first_air_date.gte": days(old), "first_air_date.lte": days(new),
+                                "vote_count.gte": 3})
+
+        def season_of(d):
+            """(ficha, fecha) si esta serie estrenó una temporada (de la 2 en adelante) este mes; si no, None."""
+            try:
+                full = self.api._get(f"/tv/{d['id']}")
+            except Exception as e:
+                log.warning("temporada nueva de %s: %s", d["id"], e)
+                return None
+            aired = [s.get("air_date") or "" for s in full.get("seasons") or [] if (s.get("season_number") or 0) > 1]
+            aired = [a for a in aired if days(31) <= a <= days(0)]
+            return (d, max(aired)) if aired else None
+
+        def safe(fn, *args):
+            try:
+                return fn(*args)
+            except Exception as e:
+                log.warning("estrenos del mundo: %s", e)
+                return []
+
+        with ThreadPoolExecutor(8) as ex:
+            film = [ex.submit(safe, movies, w) for w in self.WORLD_WINDOWS]
+            show = [ex.submit(safe, series, w) for w in self.WORLD_WINDOWS]
+            aired = [ex.submit(safe, lambda n=n: ask("tv", n, without_genres=",".join(map(str, self.DAILY_GENRES)),
+                                                     **{"air_date.gte": days(31), "air_date.lte": days(0),
+                                                        "vote_count.gte": 20}))
+                     for n in (1, 2, 3)]
+            running = {d["id"]: d for f in aired for d in f.result()
+                       if not set(d.get("genre_ids") or []) & set(self.DAILY_GENRES)}
+            seasons = [r for r in ex.map(season_of, running.values()) if r]
+            film = [f.result() for f in film]
+            show = [f.result() for f in show]
+
+        out, seen = [], set()
+        for (new, old), found_movies, found_series in zip(self.WORLD_WINDOWS, film, show):
+            tv = {d["id"]: d for d in found_series}
+            tv.update({d["id"]: d for d, when in seasons if days(old) <= when <= days(new)})
+            a = [card("movie", d, self.genres()) for d in found_movies]
+            b = [card("tv", d, self.genres())
+                 for d in sorted(tv.values(), key=lambda d: -(d.get("popularity") or 0))[:20]]
+            a, b = ([c for c in part if (c["kind"], c["tmdb"]) not in seen] for part in (a, b))
+            for i in range(max(len(a), len(b))):  # película, serie, película…
+                out += a[i:i + 1] + b[i:i + 1]
+            seen.update((c["kind"], c["tmdb"]) for c in a + b)
+        return out
+
     HOME_PLATFORMS = ("netflix", "prime", "apple", "hbo", "disney", "hulu", "paramount", "peacock", "starz",
                       "amc", "mgm", "crunchyroll")
     _home_cache: dict = {}
@@ -964,13 +1036,6 @@ class Discover:
         else:
             today = date.today()
 
-            def releases(kind):
-                field = "primary_release_date" if kind == "movie" else "first_air_date"
-                res = self.api._get(f"/discover/{kind}", page=1, sort_by="popularity.desc", include_adult="false",
-                                    **{f"{field}.gte": (today - timedelta(days=31)).isoformat(),
-                                       f"{field}.lte": today.isoformat(), "vote_count.gte": 3})
-                return [card(kind, d, self.genres()) for d in res.get("results", []) if d.get("id") and d.get("poster_path")]
-
             def platform(pid, kind):
                 res = self._platform_ask(pid, kind, True, 1)
                 return [card(kind, d, self.genres()) for d in res.get("results", []) if d.get("id") and d.get("poster_path")]
@@ -982,7 +1047,7 @@ class Discover:
                 return out
 
             with ThreadPoolExecutor(6) as ex:
-                rel = [ex.submit(releases, k) for k in KINDS]
+                rel = ex.submit(self._world_releases, today)
                 plats = {pid: [ex.submit(platform, pid, k) for k in KINDS] for pid in self.HOME_PLATFORMS}
 
                 def got(fs):
@@ -994,7 +1059,7 @@ class Discover:
                             log.warning("portada de la tele: %s", e)
                             lists.append([])
                     return mix(*lists)
-                rows = [{"id": "estrenos", "title": "Estrenos del mundo", "items": got(rel)}]
+                rows = [{"id": "estrenos", "title": "Estrenos del mundo", "items": rel.result()}]
                 rows += [{"id": pid, "title": f"Lo nuevo en {PLATFORMS[pid]['name']}", "items": got(plats[pid])}
                          for pid in self.HOME_PLATFORMS]
             # la letra de la tele no tiene chino, coreano, etc.: esos títulos salen en inglés

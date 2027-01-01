@@ -1004,6 +1004,20 @@ class Discover:
             seen.update((c["kind"], c["tmdb"]) for c in a + b)
         return out
 
+    def _in_cinemas(self, today: date) -> list[dict]:
+        """«Lo nuevo en cines»: lo que está ahora en cines en EE. UU., lo más nuevo primero y sin reestrenos."""
+        since, now = (today - timedelta(days=90)).isoformat(), today.isoformat()
+        found: dict[int, dict] = {}
+        for page in (1, 2, 3):
+            res = self.api._get("/movie/now_playing", region="US", page=page)
+            for d in res.get("results", []):
+                if d.get("id") and d.get("poster_path") and since <= (d.get("release_date") or "") <= now:
+                    found[d["id"]] = d
+            if page >= int(res.get("total_pages") or 1):
+                break
+        newest = sorted(found.values(), key=lambda d: (d["release_date"], d.get("popularity") or 0), reverse=True)
+        return [card("movie", d, self.genres()) for d in newest]
+
     HOME_PLATFORMS = ("netflix", "prime", "apple", "hbo", "disney", "hulu", "paramount", "peacock", "starz",
                       "amc", "mgm", "crunchyroll")
     _home_cache: dict = {}
@@ -1048,6 +1062,7 @@ class Discover:
 
             with ThreadPoolExecutor(6) as ex:
                 rel = ex.submit(self._world_releases, today)
+                cine = ex.submit(self._in_cinemas, today)
                 plats = {pid: [ex.submit(platform, pid, k) for k in KINDS] for pid in self.HOME_PLATFORMS}
 
                 def got(fs):
@@ -1059,7 +1074,13 @@ class Discover:
                             log.warning("portada de la tele: %s", e)
                             lists.append([])
                     return mix(*lists)
-                rows = [{"id": "estrenos", "title": "Estrenos del mundo", "items": rel.result()}]
+                try:
+                    cinemas = cine.result()
+                except Exception as e:
+                    log.warning("lo nuevo en cines: %s", e)
+                    cinemas = []
+                rows = [{"id": "estrenos", "title": "Estrenos del mundo", "items": rel.result()},
+                        {"id": "cines", "title": "Lo nuevo en cines", "items": cinemas}]
                 rows += [{"id": pid, "title": f"Lo nuevo en {PLATFORMS[pid]['name']}", "items": got(plats[pid])}
                          for pid in self.HOME_PLATFORMS]
             # la letra de la tele no tiene chino, coreano, etc.: esos títulos salen en inglés

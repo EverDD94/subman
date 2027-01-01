@@ -2311,7 +2311,8 @@ async function dlChooseSource(c, seasons) {
   toast("Buscando en Phono y en tus canales…");
   let r;
   try { r = await api("/api/downloads/options", {kind: c.kind, tmdb: c.tmdb, title: c.title, year: c.year, seasons}); } catch (e) { return undefined; }
-  if (r.ok === false || r.options.length < 2) return r.options && r.options[0] ? r.options[0].choice : undefined;
+  // una única copia de cine no se fija: el servidor decide si espera una buena
+  if (r.ok === false || r.options.length < 2) return r.options && r.options[0] && !r.options[0].cam ? r.options[0].choice : undefined;
   return new Promise(done => {
     const d = document.createElement("dialog");
     d.className = "ask dl-src";

@@ -64,6 +64,7 @@ class TMDb:
             self._movies[movie_id] = {
                 "tmdb": str(d["id"]), "imdb": d.get("imdb_id") or None, "name": d.get("title", ""),
                 "original": d.get("original_title", ""), "year": int(d["release_date"][:4]) if d.get("release_date") else None,
+                "released": d.get("release_date") or "",
                 "runtime": d.get("runtime") or None, "image": IMG + d["poster_path"] if d.get("poster_path") else "",
                 "collection": {"id": col["id"], "name": col.get("name", "")} if col else None,
                 "overview": (d.get("overview") or "")[:300], "votes": d.get("vote_count") or 0,

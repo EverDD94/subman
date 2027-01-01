@@ -327,9 +327,12 @@ def process(media: Media, lib: Library, providers: list[Provider], cfg: Settings
                         log.warning("%s: fallo descargando %s: %s", media.label, cand.id, e)
                         continue
                     if not cues or _lookalike(subtitles.detect_language(cues), cfg):
+                        log.info("%s [%s] %s:%s -> descartado (%s)", media.label, lang, prov.name, cand.release,
+                                 "está en otro idioma" if cues else "sin texto legible")
                         continue
                     synced, rep = sync.sync(cues, reference())
-                    log.info("%s [%s] %s:%s -> %s", media.label, lang, prov.name, cand.release, rep.verdict)
+                    log.info("%s [%s] %s:%s -> %s (identidad %.0f%%, a tiempo %.0f%%)", media.label, lang,
+                             prov.name, cand.release, rep.verdict, rep.identity * 100, rep.on_time_after * 100)
                     tried.append((_quality(rep), f"{prov.name}:{cand.release}", synced, rep))
                     if rep.verdict == verify.OK:
                         break

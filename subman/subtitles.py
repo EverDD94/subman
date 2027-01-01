@@ -51,7 +51,19 @@ def parse(text: str) -> list[Cue]:
                     cues.append(Cue(start, end, body))
                 break
     cues.sort(key=lambda c: c.start)
-    return cues
+    return _join(cues)
+
+
+def _join(cues: list[Cue]) -> list[Cue]:
+    """Une la misma línea cortada en dos seguidas (las transcripciones automáticas parten cada pocos
+    segundos): esos arranques de mentira estorban al comparar con la voz."""
+    out: list[Cue] = []
+    for c in cues:
+        if out and out[-1].text == c.text and abs(c.start - out[-1].end) < 0.05:
+            out[-1] = out[-1].shifted(out[-1].start, c.end)
+        else:
+            out.append(c)
+    return out
 
 
 def load(path: str | Path) -> list[Cue]:

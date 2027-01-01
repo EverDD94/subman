@@ -13,10 +13,11 @@ import requests
 
 from .. import __version__
 from ..library import Media
-from .base import Candidate, Provider, QuotaExceeded
+from .base import Candidate, Provider, QuotaExceeded, titles
 
 log = logging.getLogger(__name__)
 API = "https://api.opensubtitles.com/api/v1"
+ENOUGH = 5  # con estos subtítulos de nombre correcto ya no se busca de más formas
 
 
 class OpenSubtitles(Provider):
@@ -69,7 +70,9 @@ class OpenSubtitles(Provider):
                 "remaining_downloads": info.get("remaining_downloads")}
 
     def search(self, media: Media, languages: list[str]) -> list[Candidate]:
-        """Por hash + nombre; si no sale nada, sin hash ni año; y si tampoco, por ID de TheMovieDB."""
+        """Por hash + nombre, sin hash ni año, y por ID de TheMovieDB, hasta juntar suficientes con el
+        nombre correcto. Los que sólo coinciden por hash pero dicen ser de otra película van al final
+        (a veces alguien los subió mal) y no detienen la búsqueda."""
         self.login()
         langs = {l.lower() for l in languages}
         if "es" in langs:
@@ -79,15 +82,17 @@ class OpenSubtitles(Provider):
             base.update(season_number=media.season, episode_number=media.episode, type="episode")
         else:
             base["type"] = "movie"
+        names = titles(media.title)
         tries = []
-        first = {**base, "query": media.title}
+        first = {**base, "query": names[0]}
         if media.oshash:
             first["moviehash"] = media.oshash
         if media.kind != "episode" and media.year:
             first["year"] = media.year
         tries.append(first)
-        tries.append({**base, "query": media.title})
-        out: list[Candidate] = []
+        tries += [{**base, "query": n} for n in names]
+        good: dict[str, Candidate] = {}
+        doubtful: dict[str, Candidate] = {}  # mismo hash pero otro nombre
         tid_cache: list = []
 
         def tid():
@@ -95,16 +100,21 @@ class OpenSubtitles(Provider):
                 t = self._tmdb_id(media)
                 tid_cache.append(t if t or not self.tmdb_key else -1)
             return tid_cache[0]
+
+        def add(params):
+            for c in self._keep_ours(media, self._search(params), tid):
+                named = not c.hash_match or _same(media, c.extra.get("feature") or {}, tid, strict=True)
+                (good if named else doubtful).setdefault(c.id, c)
         for params in tries:
-            out = self._keep_ours(media, self._search(params), tid)
-            if out:
-                return out
-        if tid() and tid() > 0:
+            add(params)
+            if len(good) >= ENOUGH:
+                break
+        if not good and tid() and tid() > 0:
             key = "parent_tmdb_id" if media.kind == "episode" else "tmdb_id"
-            out = self._keep_ours(media, self._search({**base, key: tid()}), tid)
-            if out:
+            add({**base, key: tid()})
+            if good:
                 log.info("OpenSubtitles: %s encontrado por ID de TheMovieDB (%s)", media.label, tid())
-        return out
+        return list(good.values()) + [c for i, c in doubtful.items() if i not in good]
 
     def _keep_ours(self, media: Media, found: list[Candidate], tid) -> list[Candidate]:
         """Quita los subtítulos que OpenSubtitles devuelve de OTRA película o serie (pasa con títulos
@@ -124,8 +134,11 @@ class OpenSubtitles(Provider):
         from ..tmdb import TMDb
         try:
             t = TMDb(self.tmdb_key)
-            ids = (t.search_tv(media.title) if media.kind == "episode" else t.search(media.title, media.year))
-            return ids[0] if ids else None
+            for name in titles(media.title):
+                ids = t.search_tv(name) if media.kind == "episode" else t.search(name, media.year)
+                if ids:
+                    return ids[0]
+            return None
         except Exception as e:
             log.warning("TheMovieDB: no se pudo buscar %s: %s", media.label, e)
             return None
@@ -174,17 +187,18 @@ def _feature_name(fd: dict) -> str:
     return fd.get("parent_title") or fd.get("title") or fd.get("movie_name") or ""
 
 
-def _same(media: Media, fd: dict, tid) -> bool:
-    """¿Es de la misma película/serie? Sin datos para decidirlo, se da por buena (como antes)."""
+def _same(media: Media, fd: dict, tid, strict: bool = False) -> bool:
+    """¿Es de la misma película/serie? Sin datos para decidirlo, se da por buena (como antes).
+    Con ``strict`` no basta con que cuadre el año: tiene que cuadrar el nombre o el ID."""
     if not fd:
         return True
     ep = media.kind == "episode"
     their_id = fd.get("parent_tmdb_id") if ep else fd.get("tmdb_id")
     names = [fd.get(k) for k in (("parent_title", "movie_name") if ep else ("title", "movie_name", "original_title")) if fd.get(k)]
-    mine = _norm(media.title)
+    mine = [m for m in map(_norm, titles(media.title)) if m]
     for n in names:
         n = _norm(n)
-        if n and mine and (n == mine or mine in n or n in mine or difflib.SequenceMatcher(None, n, mine).ratio() >= 0.75):
+        if n and any(n == m or m in n or n in m or difflib.SequenceMatcher(None, n, m).ratio() >= 0.75 for m in mine):
             return True
     t = tid()
     if t == -1:  # TheMovieDB no lo conoce: lo que trae OpenSubtitles con otro nombre es otra cosa
@@ -193,6 +207,8 @@ def _same(media: Media, fd: dict, tid) -> bool:
         return int(their_id) == int(t)
     # Nombre distinto y sin ID para comprobarlo: puede ser el título en otro idioma, pero sólo si
     # al menos el año cuadra (si no, es otra película: «Misión bolsa mágica» 2026 ≠ «Mission to Mars» 2000).
+    if strict:
+        return False
     theirs = fd.get("year")
     if media.kind != "episode" and media.year and theirs:
         try:

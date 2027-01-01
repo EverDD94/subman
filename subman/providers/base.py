@@ -1,9 +1,22 @@
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
 from ..library import Media
+
+
+_TWO_TITLES = re.compile(r"^(.*?[^\s(])\s*\(([^()]{4,})\)$")
+
+
+def titles(title: str) -> list[str]:
+    """«Fight or Flight (Sicarios en el aire)» -> los dos títulos por separado: juntos no los
+    reconoce ningún proveedor. Lo corto entre paréntesis («(US)») y los años no son otro título."""
+    m = _TWO_TITLES.match(title.strip())
+    if not m or m.group(2).strip().isdigit():
+        return [title]
+    return [m.group(1), m.group(2).strip()]
 
 
 @dataclass

@@ -11,7 +11,7 @@ import requests
 
 from .. import __version__
 from ..library import Media
-from .base import Candidate, Provider
+from .base import Candidate, Provider, titles
 
 log = logging.getLogger(__name__)
 API = "https://subx-api.duckdns.org/api"
@@ -52,10 +52,15 @@ class Subdivx(Provider):
             params["video_type"] = "movie"
             if media.year:
                 params["year"] = media.year
-        items = self._get("/subtitles/search", params=params).json().get("items", [])
-        if not items and media.kind != "episode" and media.year:  # el año a veces está mal en un lado u otro
-            params.pop("year")
-            items = self._get("/subtitles/search", params=params).json().get("items", [])
+        items = []
+        for name in titles(media.title):
+            p = {**params, "title": name}
+            items = self._get("/subtitles/search", params=p).json().get("items", [])
+            if not items and "year" in p:  # el año a veces está mal en un lado u otro
+                p.pop("year")
+                items = self._get("/subtitles/search", params=p).json().get("items", [])
+            if items:
+                break
         out = [Candidate(provider=self.name, id=str(it["id"]), lang="es",
                          release=(it.get("description") or it.get("title") or "")[:120],
                          downloads=it.get("downloads") or 0)

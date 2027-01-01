@@ -1,4 +1,5 @@
 """Películas con dos títulos en el nombre: «Fight or Flight (Sicarios en el aire)»."""
+from subman import subtitles
 from subman.library import Media
 from subman.providers.base import titles
 from subman.providers.opensubtitles import OpenSubtitles
@@ -40,3 +41,29 @@ def _media_args():
     values = {"id": 1, "path": "/x.mkv", "kind": "movie", "title": "Fight or Flight (Sicarios en el aire)",
               "year": 2025, "season": None, "episode": None, "size": 1, "oshash": "abc"}
     return {f.name: values.get(f.name) for f in dataclasses.fields(Media)}
+
+
+def test_folder_id_finds_it_and_same_year_movie_does_not_stop_the_search(monkeypatch):
+    def amelie(fid):
+        it = _item(fid, "Little Amélie", 2025)
+        it["attributes"]["feature_details"]["tmdb_id"] = 999
+        return it
+
+    def fake(self, method, path, params=None, **kw):
+        if "year" in params:
+            return {"data": [amelie(i) for i in range(1, 6)]}
+        if params.get("tmdb_id") == 1212855 and params.get("machine_translated") == "include":
+            real = _item(7, "Otro nombre", 2024)
+            real["attributes"]["feature_details"]["tmdb_id"] = 1212855
+            real["attributes"]["machine_translated"] = True
+            return {"data": [real]}
+        return {"data": []}
+    monkeypatch.setattr(OpenSubtitles, "_request", fake)
+    media = Media(**{**_media_args(), "path": "/p/Fight or Flight [tmdbid-1212855]/x.mp4"})
+    assert [c.id for c in OpenSubtitles("k").search(media, ["es"])] == ["7"]
+
+
+def test_same_line_split_in_two_is_joined():
+    srt = ("1\n00:00:07,000 --> 00:00:08,000\nHola\n\n2\n00:00:08,000 --> 00:00:09,000\nHola\n\n"
+           "3\n00:00:12,000 --> 00:00:13,000\nHola\n")
+    assert [(c.start, c.end) for c in subtitles.parse(srt)] == [(7, 9), (12, 13)]

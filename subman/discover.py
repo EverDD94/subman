@@ -17,10 +17,13 @@ import json
 import logging
 import random
 import re
+import threading
 import time
 import unicodedata
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import date, timedelta
+
+import requests
 
 from . import jellyfin
 from .library import Library
@@ -188,10 +191,57 @@ class Discover:
     # --- lo que ya hay en la biblioteca ------------------------------------------------
     _owned: dict = {}
 
-    def owned_index(self) -> dict:
-        """Qué hay en la biblioteca: números de TheMovieDB conocidos y títulos (normalizados)."""
+    _jf: dict = {}  # (url, clave) → lo último que dijo Jellyfin
+    _jf_jobs: dict = {}  # (url, clave) → pregunta en marcha (una sola a la vez)
+    _jf_lock = threading.Lock()
+
+    @staticmethod
+    def _jellyfin_ask(url: str, key: str) -> dict:
+        out = {"movies": [], "series": [], "at": time.time()}
+        for what, fn in (("movies", jellyfin.movies), ("series", jellyfin.series)):
+            try:
+                out[what] = fn(url, key)
+            except Exception as e:
+                log.info("descubrir: Jellyfin no respondió (%s); se mira sólo la carpeta", e)
+        return out
+
+    def _jellyfin_owned(self, wait: float | None) -> dict | None:
+        """Lo que hay en Jellyfin (se recuerda 5 minutos). Con ``wait`` no se le espera más que eso: se usa
+        lo último que dijo (o nada) mientras la pregunta sigue por detrás."""
+        jf = self.cfg.get("jellyfin", {})
+        if not (jf.get("url") and jf.get("api_key")):
+            return None
+        key = (jf["url"], jf["api_key"])
+        with Discover._jf_lock:
+            old = Discover._jf.get(key)
+            if old and time.time() - old["at"] < 300:
+                return old
+            job = Discover._jf_jobs.get(key)
+            if not job:
+                job = Discover._jf_jobs[key] = Future()
+
+                def run():
+                    try:
+                        res = self._jellyfin_ask(*key)
+                        Discover._jf[key] = res
+                        job.set_result(res)
+                    except BaseException as e:
+                        job.set_exception(e)
+                    finally:
+                        Discover._jf_jobs.pop(key, None)
+                threading.Thread(target=run, daemon=True).start()
+        if wait is not None and old:
+            return old
+        try:
+            return job.result(wait)
+        except FutureTimeout:
+            return None
+
+    def owned_index(self, wait: float | None = None) -> dict:
+        """Qué hay en la biblioteca: números de TheMovieDB conocidos y títulos (normalizados).
+        Con ``wait`` (segundos) no se queda esperando a un Jellyfin lento."""
         hit = Discover._owned.get("idx")
-        if hit and time.time() - hit[0] < 300:  # Jellyfin tarda: se recuerda unos minutos
+        if hit and time.time() - hit[0] < 300:  # se recuerda unos minutos
             return hit[1]
         ids = {"movie": set(), "tv": set()}
         movies: dict[str, set] = {}
@@ -207,33 +257,28 @@ class Discover:
                 m = _TMDBID.search(r["path"])  # «12 12 12 (2026) [tmdbid-254630]»: por número, que el título con cifras falla
                 if m:
                     ids["tv"].add(int(m.group(1)))
-        jf = self.cfg.get("jellyfin", {})
-        if jf.get("url") and jf.get("api_key"):
-            try:
-                for it in jellyfin.movies(jf["url"], jf["api_key"]):
-                    if it.get("tmdb") and str(it["tmdb"]).isdigit():
-                        ids["movie"].add(int(it["tmdb"]))
-            except Exception as e:
-                log.info("descubrir: Jellyfin no respondió (%s); se mira sólo la carpeta", e)
+        jf = self._jellyfin_owned(wait)
+        for it in jf["movies"] if jf else []:
+            if it.get("tmdb") and str(it["tmdb"]).isdigit():
+                ids["movie"].add(int(it["tmdb"]))
         seasons: dict = {}  # número de TheMovieDB o nombre normalizado → (temporada, capítulo) más alto en la biblioteca
         for r in self.db.execute("SELECT title, season, MAX(episode) e FROM media WHERE kind='episode' AND season > 0 "
                                  "GROUP BY title, season"):
             n = _norm(r["title"])
             seasons[n] = max(seasons.get(n, (0, 0)), (r["season"], r["e"] or 0))
-        if jf.get("url") and jf.get("api_key"):
-            try:
-                for it in jellyfin.series(jf["url"], jf["api_key"]):
-                    names = {_norm(it["name"]), _norm(it.get("original", ""))} - {""}
-                    series |= names
-                    for n in names:
-                        seasons[n] = max(seasons.get(n, (0, 0)), it["season"])
-                    if it.get("tmdb") and str(it["tmdb"]).isdigit():
-                        ids["tv"].add(int(it["tmdb"]))
-                        seasons[int(it["tmdb"])] = max(seasons.get(int(it["tmdb"]), (0, 0)), it["season"])
-            except Exception as e:
-                log.info("descubrir: Jellyfin no dio las series (%s)", e)
+        for it in jf["series"] if jf else []:
+            names = {_norm(it["name"]), _norm(it.get("original", ""))} - {""}
+            series |= names
+            for n in names:
+                seasons[n] = max(seasons.get(n, (0, 0)), it["season"])
+            if it.get("tmdb") and str(it["tmdb"]).isdigit():
+                ids["tv"].add(int(it["tmdb"]))
+                seasons[int(it["tmdb"])] = max(seasons.get(int(it["tmdb"]), (0, 0)), it["season"])
         idx = {"ids": ids, "movies": movies, "series": series, "seasons": seasons}
-        Discover._owned["idx"] = (time.time(), idx)
+        # sin Jellyfin a tiempo (o con lo viejo) no se guarda: la próxima vez se mira otra vez
+        url = self.cfg.get("jellyfin", {})
+        if not (url.get("url") and url.get("api_key")) or (jf and time.time() - jf["at"] < 300):
+            Discover._owned["idx"] = (time.time(), idx)
         return idx
 
     @staticmethod
@@ -249,9 +294,13 @@ class Discover:
                 return True
         return False
 
-    def _spanish_overviews(self, cards: list[dict]) -> None:
+    _tr_done: dict = {}  # sinopsis traducidas por detrás, aún sin guardar en la base
+    _tr_busy: set = set()
+
+    def _spanish_overviews(self, cards: list[dict], wait: bool = True) -> None:
         """Las sinopsis que TheMovieDB sólo tiene en inglés se traducen al español con Gemini (una vez:
-        quedan guardadas). Sin clave de Gemini se quedan en inglés."""
+        quedan guardadas). Sin clave de Gemini se quedan en inglés. Con ``wait=False`` no se espera a
+        Gemini: se traduce por detrás y sale en español la próxima vez."""
         en = [c for c in cards if c.get("overview") and (c.get("overview_lang") == "en" or _looks_english(c["overview"]))]
         if not en:
             return
@@ -259,33 +308,55 @@ class Discover:
         todo = []
         for c in en:
             r = self.db.execute("SELECT es FROM overview_es WHERE src=?", (c["overview"],)).fetchone()
-            if r:
-                c["overview"], c["overview_lang"] = r[0], "es"
+            es = r[0] if r else Discover._tr_done.get(c["overview"])
+            if es:
+                if not r:
+                    self.db.execute("INSERT OR REPLACE INTO overview_es (src, es) VALUES (?, ?)", (c["overview"], es))
+                c["overview"], c["overview_lang"] = es, "es"
             else:
                 todo.append(c)
+        self.db.commit()
         key = (self.cfg.get("gemini") or {}).get("api_key")
         if not todo or not key:
             return
-        from . import gemini
         todo = todo[:30]
+        if not wait:
+            texts = [c["overview"] for c in todo if c["overview"] not in Discover._tr_busy]
+            if texts:
+                Discover._tr_busy.update(texts)
+
+                def run():
+                    try:
+                        Discover._tr_done.update(self._translate(key, texts))
+                    finally:
+                        Discover._tr_busy.difference_update(texts)
+                threading.Thread(target=run, daemon=True).start()
+            return
+        out = self._translate(key, [c["overview"] for c in todo])
+        for c in todo:
+            es = out.get(c["overview"])
+            if es:
+                self.db.execute("INSERT OR REPLACE INTO overview_es (src, es) VALUES (?, ?)", (c["overview"], es))
+                c["overview"], c["overview_lang"] = es, "es"
+        self.db.commit()
+
+    @staticmethod
+    def _translate(key: str, texts: list[str]) -> dict[str, str]:
+        from . import gemini
         try:
             prompt = ("Traduce al español latinoamericano estas sinopsis de películas y series, con naturalidad. "
                       "Responde sólo con un JSON: una lista de textos en el mismo orden.\n\n"
-                      + json.dumps([c["overview"] for c in todo], ensure_ascii=False))
+                      + json.dumps(texts, ensure_ascii=False))
             out = gemini.Gemini(key, timeout=40).ask(prompt)
             out = json.loads(out[out.index("["):out.rindex("]") + 1])
         except Exception as e:
             log.info("sinopsis en español: %s", e)
-            return
-        for c, t in zip(todo, out):
-            if isinstance(t, str) and t.strip():
-                self.db.execute("INSERT OR REPLACE INTO overview_es (src, es) VALUES (?, ?)", (c["overview"], t.strip()))
-                c["overview"], c["overview_lang"] = t.strip(), "es"
-        self.db.commit()
+            return {}
+        return {src: t.strip() for src, t in zip(texts, out) if isinstance(t, str) and t.strip()}
 
-    def _decorate(self, cards: list[dict], idx: dict, marks: dict) -> list[dict]:
+    def _decorate(self, cards: list[dict], idx: dict, marks: dict, wait: bool = True) -> list[dict]:
         try:
-            self._spanish_overviews(cards)
+            self._spanish_overviews(cards, wait)
         except Exception as e:
             log.info("sinopsis en español: %s", e)
         for c in cards:
@@ -616,22 +687,49 @@ class Discover:
         return self._decorate(out, self.owned_index(), marks)
 
     def search(self, query: str, suggest: bool = False) -> list[dict]:
-        def tmdb(q):
-            res = self.api._get("/search/multi", query=q, include_adult="false")
-            return [card(d["media_type"], d, self.genres()) for d in res.get("results", [])
-                    if d.get("media_type") in KINDS and d.get("id")]
+        """Buscar en TheMovieDB. Lo que no es imprescindible (Jellyfin, traducir sinopsis) no la frena, y si
+        TheMovieDB no contesta se dice: una lista vacía significa que de verdad no hay nada."""
+        def tmdb(q, **params):
+            for attempt in (1, 2):
+                try:
+                    res = self.api._get("/search/multi", query=q, include_adult="false", **params)
+                    break
+                except (requests.Timeout, requests.ConnectionError):
+                    if attempt == 2:
+                        raise ValueError("TheMovieDB no contestó. Vuelve a intentarlo en un momento.")
+            found = [d for d in res.get("results", []) if d.get("media_type") in KINDS and d.get("id")]
+            try:
+                genres = self.genres()
+            except requests.RequestException as e:
+                log.info("descubrir: sin géneros (%s)", e)
+                genres = {}
+            return [card(d["media_type"], d, genres) for d in found]
+
         cards = tmdb(query)
+        seen = {c["kind"] + str(c["tmdb"]) for c in cards}
+
+        def extra(q, limit=None, **params):  # de más: si falla, quedan los que ya había
+            try:
+                found = tmdb(q, **params)[:limit]
+            except Exception as e:
+                log.info("descubrir: búsqueda de apoyo «%s»: %s", q, e)
+                return
+            for c in found:
+                if c["kind"] + str(c["tmdb"]) not in seen:
+                    seen.add(c["kind"] + str(c["tmdb"]))
+                    cards.append(c)
+
+        if not cards:  # nada en tu idioma: se prueba como se conoce en España y en inglés
+            for language in ("es-ES", "en-US"):
+                if not cards and language != self.language:
+                    extra(query, language=language)
         if len(cards) < 4 and len(query) >= 3:  # quizá mal escrito: se prueba con títulos parecidos de la biblioteca
             import difflib
             titles = {r["title"] for r in self.db.execute("SELECT DISTINCT title FROM media WHERE title != ''")}
             low = {t.lower(): t for t in titles}
-            seen = {c["kind"] + str(c["tmdb"]) for c in cards}
             for t in difflib.get_close_matches(query.lower(), list(low), n=2, cutoff=0.6):
-                for c in tmdb(low[t])[:4]:
-                    if c["kind"] + str(c["tmdb"]) not in seen:
-                        seen.add(c["kind"] + str(c["tmdb"]))
-                        cards.append(c)
-        out = self._decorate(cards, self.owned_index(), self.marks())
+                extra(low[t], 4)
+        out = self._decorate(cards, self.owned_index(wait=3), self.marks(), wait=False)
         if suggest:  # lo que ya tienes primero, y sólo con cartel
             out = sorted([c for c in out if c.get("poster")], key=lambda c: not c.get("have"))[:8]
         return out

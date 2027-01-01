@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import requests
@@ -88,6 +89,17 @@ def lang_of(name: str) -> str | None:
 
 def is_cam(f: dict) -> bool:
     return bool(CAM.search((f.get("file_name") or "").replace("_", " ").replace(".", " ")))
+
+
+# Una película tan reciente puede estar todavía sólo en cines: se espera a una copia buena.
+FRESH_DAYS = 180
+
+
+def is_fresh(released: str | None) -> bool:
+    try:
+        return date.fromisoformat(released or "") >= date.today() - timedelta(days=FRESH_DAYS)
+    except ValueError:
+        return False
 
 
 def pick(files: list[dict], audio: list[str] = ("es", "en"), no_cam: bool = False) -> dict | None:

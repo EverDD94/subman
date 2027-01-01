@@ -2229,11 +2229,12 @@ class App:
             swap = bool(json.loads(row.get("swap") or "null"))
             want = (row.get("choice") or {}).get("phono_file")
             files = api.files(cid)
+            no_cam = swap or self._dl_fresh(db, row)
             f = next((x for x in files if want and x.get("id") == want and x.get("download_url")), None) \
-                or phono.pick(files, d["audio"], no_cam=swap)
+                or phono.pick(files, d["audio"], no_cam=no_cam)
             link = phono.bot_link(f["download_url"]) if f else None
             if not link:
-                return ("Phono sólo tiene copias de cine" if swap else
+                return ("Phono sólo tiene copias de cine" if swap or (no_cam and phono.pick(files, d["audio"])) else
                         "Phono no tiene una versión en español ni en inglés")
             dl.set(rid, file=f["file_name"], size=f.get("file_size_bytes"))
             return link, f["file_name"]
@@ -2272,6 +2273,16 @@ class App:
         row["_alts"] = s.get("alts") or []  # otros bots de esa temporada si el primero no contesta
         return (s["bot"], s["code"]), f"temporada {row['season']}"
 
+    def _dl_fresh(self, db, row: dict) -> bool:
+        """Película recién estrenada: las copias grabadas en el cine no se bajan solas."""
+        if row["kind"] != "movie":
+            return False
+        try:
+            return phono.is_fresh(db.movie(row["tmdb"]).get("released"))
+        except Exception as e:
+            log.warning("descargas: no pude mirar la fecha de estreno de %s: %s", row.get("title"), e)
+            return False
+
     def _dl_channels(self, cfg: dict, dl, row: dict, db) -> dict | None:
         """Busca en tus canales y grupos (Ajustes › Proveedores). {channel, title, ids} o None."""
         chans = channels.Channels(dl.db).for_kind(row["kind"])
@@ -2293,6 +2304,9 @@ class App:
             if only and q is not None:  # la calidad que elegiste en ese canal
                 msgs = {k: m for k, m in msgs.items() if channels.media(m["name"], m["text"])["quality"] == q}
             if row["kind"] == "movie":
+                if phono.is_fresh(info.get("released")):
+                    msgs = {k: m for k, m in msgs.items()
+                            if not phono.is_cam({"file_name": m["name"] or (m.get("text") or "").split("\n")[0]})}
                 hit = channels.pick(list(msgs.values()), titles, year, "movie", anime=anime)
                 if hit:
                     return {"channel": c["link"], "title": c["title"], "ids": [hit[0]["id"]], "file": hit[0]["name"]}
